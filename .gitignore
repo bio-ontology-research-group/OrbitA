@@ -1,0 +1,7 @@
+# python / uv
+.venv/
+__pycache__/
+*.pyc
+
+# downloaded papers — keep local only
+resources/*.pdf
