@@ -195,7 +195,9 @@ def _value_idx(y):
     return torch.tensor([LABEL_OF_CARD[int(c)] for c in y]).long()
 
 
-def train_base(x, y, epochs, seed, lr=1e-3, bs=128):
+def train_base(x, y, epochs, seed, prev_models=None, g1=0.0, g2=0.0, lr=1e-3, bs=128):
+    """Standard value training; if prev_models given, add BEARS diversity (KL from the
+    running average of previous members) and entropy regularisation (Marconato 2024)."""
     set_seed(seed)
     model = CardCNN().to(DEV)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
@@ -206,8 +208,18 @@ def train_base(x, y, epochs, seed, lr=1e-3, bs=128):
         perm = torch.randperm(n)
         for i in range(0, n, bs):
             idx = perm[i:i + bs]
-            p = F.softmax(model(norm(x[idx].to(DEV))), dim=1)
+            xb = norm(x[idx].to(DEV))
+            p = F.softmax(model(xb), dim=1)
             loss = F.nll_loss(label_logp(p), vi[idx].to(DEV))
+            if prev_models:
+                with torch.no_grad():
+                    pbar = torch.zeros_like(p)
+                    for m in prev_models:
+                        pbar += F.softmax(m(xb), dim=1)
+                    pbar = (pbar / len(prev_models)).clamp_min(1e-6)
+                kl = (p * (torch.log(p.clamp_min(1e-7)) - torch.log(pbar))).sum(1).mean()
+                ent = -(p * torch.log(p.clamp_min(1e-7))).sum(1).mean()
+                loss = loss - g1 * kl - g2 * ent
             opt.zero_grad(); loss.backward(); opt.step()
     model.eval()
     return model
@@ -293,6 +305,10 @@ def main():
     ap.add_argument("--epochs", type=int, default=8)
     ap.add_argument("--res", type=int, default=96)
     ap.add_argument("--orbit_lambda", type=float, default=1.0)
+    ap.add_argument("--bears_k", type=int, default=0,
+                    help="BEARS diversity-ensemble size (0 = skip; pointless for sum)")
+    ap.add_argument("--bears_grid", default="0.1:0,0.5:0.1",
+                    help="comma list of g1:g2 diversity/entropy coefficients to sweep")
     ap.add_argument("--out", default="results_cards.json")
     args = ap.parse_args()
 
@@ -340,6 +356,18 @@ def main():
         "ours-fact arch": row_from_posts(arch_post),
         f"ours-fact reg (l={args.orbit_lambda:g})": row_from_posts(reg_post),
     }
+
+    # BEARS: diversity-trained ensembles, averaged, evaluated on the raw posterior.
+    if args.bears_k > 0:
+        grid = [tuple(float(v) for v in s.split(":")) for s in args.bears_grid.split(",")]
+        for (g1, g2) in grid:
+            members, prev = [], []
+            for t in range(args.bears_k):
+                m = train_base(xtr, ytr, args.epochs, seed=100 + t,
+                               prev_models=prev if t > 0 else None, g1=g1, g2=g2)
+                members.append(m); prev = members
+            post = torch.stack([posterior(m, xte) for m in members]).mean(0)
+            rows[f"BEARS k={args.bears_k} g1={g1:g} g2={g2:g}"] = row_from_posts([post])
 
     print("\n===================== SUMMARY =====================")
     print(f"value_map={VALMAP}  seeds={args.seeds}  epochs={args.epochs}")
