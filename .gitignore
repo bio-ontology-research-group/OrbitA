@@ -5,3 +5,6 @@ __pycache__/
 
 # downloaded papers — keep local only
 resources/*.pdf
+
+# working report (moves into the paper, not committed)
+report.html
