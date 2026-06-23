@@ -110,6 +110,114 @@ def result_acc(pi_all, idx_e, result_e, n_cards):
     return correct / idx_e.shape[0]
 
 
+# ---------------- NeSyDM baseline (standalone; exact-convolution L_y) ----------------
+# Masked discrete diffusion over the concept vector (van Krieken et al. 2025), specialised
+# to 2 cards with an EXACT convolutional L_y (no RLOO). Each card's denoiser is conditioned
+# on the OTHER card's current (un)masked token -- that conditioning is where the joint
+# dependencies come from. Standalone: it is NOT told the orbits.
+
+MASK = rc.NC  # mask token index (= 52)
+
+
+class NeSyDMDenoiser(torch.nn.Module):
+    def __init__(self, E=64, H=256, feat=256):
+        super().__init__()
+        self.cnn = rc.CardCNN()
+        self.tok = torch.nn.Embedding(rc.NC + 1, E)        # 52 cards + MASK
+        self.tmlp = torch.nn.Sequential(torch.nn.Linear(1, E), torch.nn.SiLU(),
+                                        torch.nn.Linear(E, E))
+        self.comb = torch.nn.Sequential(torch.nn.Linear(feat + 3 * E, H), torch.nn.SiLU(),
+                                        torch.nn.Linear(H, H), torch.nn.SiLU())
+        self.head = torch.nn.Linear(H, rc.NC)
+
+    def forward(self, imgs, ct, t):
+        B, n = ct.shape
+        h = self.cnn.feats(rc.norm(imgs.reshape(B * n, *imgs.shape[2:]))).view(B, n, -1)
+        e_self = self.tok(ct)                              # [B,n,E] own token
+        e_ctx = e_self.sum(1, keepdim=True).expand(-1, n, -1)  # all-slots context (sees other card)
+        et = self.tmlp(t[:, None]).unsqueeze(1).expand(B, n, -1)
+        z = self.comb(torch.cat([h, e_self, e_ctx, et], -1))
+        return self.head(z)                                # [B,n,52]
+
+
+def denoiser_pi(model, imgs, ct, t):
+    """p_theta(c0|ct,x) per slot, with carry-over for already-unmasked slots."""
+    pi = F.softmax(model(imgs, ct, t), dim=-1)
+    known = ct < rc.NC
+    if known.any():
+        oh = F.one_hot(ct.clamp(max=rc.NC - 1), rc.NC).float()
+        pi = torch.where(known.unsqueeze(-1), oh, pi)
+    return pi
+
+
+@torch.no_grad()
+def variational_sample(model, imgs, y, pairval):
+    """Exact q(c0|y,x): sample a card pair consistent with sum=y from the fully-masked
+    denoiser marginals (enumerate the 52x52 pairs, restrict to the constraint)."""
+    B, n = imgs.shape[0], imgs.shape[1]
+    ct = imgs.new_full((B, n), MASK, dtype=torch.long)
+    pi = denoiser_pi(model, imgs, ct, torch.ones(B, device=imgs.device))
+    J = pi[:, 0].unsqueeze(2) * pi[:, 1].unsqueeze(1)      # [B,52,52]
+    keep = (pairval.unsqueeze(0) == y.view(B, 1, 1)).float()
+    Jc = (J * keep + 1e-9 * keep).reshape(B, -1)
+    Jc = Jc / Jc.sum(1, keepdim=True).clamp_min(1e-12)
+    idx = torch.multinomial(Jc, 1).squeeze(1)
+    return torch.stack([idx // rc.NC, idx % rc.NC], 1)     # [B,2]
+
+
+def train_nesydm(x, idx_tr, res_tr, n_cards, epochs, seed,
+                 lr=3e-4, bs=64, gamma_c=2e-5, gamma_h=0.01):
+    assert n_cards == 2, "NeSyDM baseline implemented for 2 cards"
+    rc.set_seed(seed)
+    model = NeSyDMDenoiser().to(DEV)
+    opt = torch.optim.Adam(model.parameters(), lr=lr)
+    S, min_v, V = build_value_grid(); S = S.to(DEV); L = n_cards * (V - 1) + 1
+    res_idx = (res_tr - n_cards * min_v).long()
+    pairval = torch.tensor([[rc.VAL[a] + rc.VAL[b] for b in range(rc.NC)]
+                            for a in range(rc.NC)], device=DEV)
+    nH = idx_tr.shape[0]
+    for _ in range(epochs):
+        model.train()
+        perm = torch.randperm(nH)
+        for i in range(0, nH, bs):
+            b = perm[i:i + bs]
+            imgs = x[idx_tr[b]].to(DEV)                    # [B,2,3,H,W]
+            y = res_tr[b].to(DEV); yi = res_idx[b].to(DEV)
+            t = torch.rand(len(b), device=DEV).clamp_min(0.02)
+            c0 = variational_sample(model, imgs, y, pairval)            # [B,2] (no grad)
+            ctmask = torch.rand(c0.shape, device=DEV) > (1 - t)[:, None]
+            ct = torch.where(ctmask, torch.full_like(c0, MASK), c0)
+            pi = denoiser_pi(model, imgs, ct, t)                        # [B,2,52]
+            logpc = torch.log(pi.gather(2, c0.unsqueeze(2)).squeeze(2).clamp_min(1e-8)).mean(1)
+            valdist = rc.label_logp(pi.reshape(-1, rc.NC)).exp()        # cards -> values [B*n, |LABELS|]
+            dense = (valdist @ S).view(len(b), n_cards, V)
+            out = conv_result(dense, L)
+            logpy = torch.log(out.gather(1, yi.unsqueeze(1)).squeeze(1).clamp_min(1e-8))
+            pim = denoiser_pi(model, imgs, torch.full_like(ct, MASK), torch.ones(len(b), device=DEV))
+            Hq = -(pim * torch.log(pim.clamp_min(1e-8))).sum(-1).mean()
+            tw = 1.0 / t
+            loss = (-logpy * tw).mean() + gamma_c * (-logpc * tw).mean() - gamma_h * Hq
+            opt.zero_grad(); loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0)
+            opt.step()
+    model.eval()
+    return model
+
+
+@torch.no_grad()
+def nesydm_posterior(model, x, bs=512):
+    """Per-card marginal posterior [N,52] (denoiser marginal: a single card paired with a
+    masked slot, fully masked, t=1 -- matches the training context)."""
+    out = []
+    for i in range(0, len(x), bs):
+        imgs = x[i:i + bs].to(DEV)
+        imgs2 = torch.stack([imgs, imgs], 1)               # slot-1 image is irrelevant to slot-0
+        ct = imgs2.new_full((imgs2.shape[0], 2), MASK, dtype=torch.long)
+        pi = denoiser_pi(model, imgs2, ct, torch.ones(imgs2.shape[0], device=imgs2.device))
+        out.append(pi[:, 0].cpu())
+    return torch.cat(out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--value_map", choices=["prodsum", "sum"], default="prodsum")
@@ -120,6 +228,7 @@ def main():
     ap.add_argument("--orbit_lambda", type=float, default=1.0)
     ap.add_argument("--train_hands", type=int, default=20000)
     ap.add_argument("--eval_hands", type=int, default=4000)
+    ap.add_argument("--nesydm", type=int, default=1, help="include the NeSyDM baseline (n_cards=2)")
     ap.add_argument("--out", default="results_cards_multi.json")
     args = ap.parse_args()
 
@@ -168,6 +277,15 @@ def main():
         "ours-fact arch": concept_row(arch_post, arch_racc),
         f"ours-fact reg (l={args.orbit_lambda:g})": concept_row(reg_post, reg_racc),
     }
+
+    if args.nesydm and args.n_cards == 2:
+        nesy_post, nesy_racc = [], []
+        for s in range(args.seeds):
+            mn = train_nesydm(xtr, idx_tr, res_tr, args.n_cards, args.epochs, s)
+            post = nesydm_posterior(mn, xte)
+            nesy_post.append(post)
+            nesy_racc.append(result_acc(rc.label_logp(post).exp(), idx_ev, res_ev, args.n_cards))
+        rows["NeSyDM (standalone)"] = concept_row(nesy_post, nesy_racc)
 
     print("\n===================== SUMMARY =====================")
     print(f"value_map={rc.VALMAP}  n_cards={args.n_cards}  seeds={args.seeds}  epochs={args.epochs}")

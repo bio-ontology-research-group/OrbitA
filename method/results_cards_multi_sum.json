@@ -1,35 +1,44 @@
 {
   "base": {
-    "result_acc": 0.7360000000000001,
-    "id_acc": 0.8576923076923078,
-    "id_ece": 0.08869000879617837,
+    "result_acc": 0.7149166666666668,
+    "id_acc": 0.8403846153846154,
+    "id_ece": 0.09744400510994285,
     "conf_acc": NaN,
     "conf_ece": 0.0,
     "conf_conf": NaN,
     "conf_ent": NaN
   },
   "ours-orbit (inference)": {
-    "result_acc": 0.7360000000000001,
-    "id_acc": 0.8576923076923078,
-    "id_ece": 0.08869000879617837,
+    "result_acc": 0.7149166666666668,
+    "id_acc": 0.8403846153846154,
+    "id_ece": 0.09744400510994285,
     "conf_acc": NaN,
     "conf_ece": 0.0,
     "conf_conf": NaN,
     "conf_ent": NaN
   },
   "ours-fact arch": {
-    "result_acc": 0.7223333333333334,
-    "id_acc": 0.8448717948717949,
-    "id_ece": 0.114709354726932,
+    "result_acc": 0.7208333333333333,
+    "id_acc": 0.8442307692307692,
+    "id_ece": 0.11201440553443555,
     "conf_acc": NaN,
     "conf_ece": 0.0,
     "conf_conf": NaN,
     "conf_ent": NaN
   },
   "ours-fact reg (l=1)": {
-    "result_acc": 0.7276666666666666,
-    "id_acc": 0.8474358974358974,
-    "id_ece": 0.10488020162551831,
+    "result_acc": 0.7048333333333333,
+    "id_acc": 0.8346153846153846,
+    "id_ece": 0.11324038572418386,
+    "conf_acc": NaN,
+    "conf_ece": 0.0,
+    "conf_conf": NaN,
+    "conf_ent": NaN
+  },
+  "NeSyDM (standalone)": {
+    "result_acc": 0.711,
+    "id_acc": 0.8378205128205128,
+    "id_ece": 0.12466295355787642,
     "conf_acc": NaN,
     "conf_ece": 0.0,
     "conf_conf": NaN,
