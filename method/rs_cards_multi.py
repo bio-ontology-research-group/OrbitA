@@ -193,8 +193,16 @@ def train_nesydm(x, idx_tr, res_tr, n_cards, epochs, seed,
             dense = (valdist @ S).view(len(b), n_cards, V)
             out = conv_result(dense, L)
             logpy = torch.log(out.gather(1, yi.unsqueeze(1)).squeeze(1).clamp_min(1e-8))
+            # CONDITIONAL entropy of q(c|y,x): entropy over the card pairs CONSISTENT with
+            # sum=y (not the global marginal). For C=2 this is exact over the 52x52 pairs,
+            # and maximising it spreads mass within each value-class (within-orbit), not
+            # globally. (Unconditional entropy just flattens everything -> task collapse.)
             pim = denoiser_pi(model, imgs, torch.full_like(ct, MASK), torch.ones(len(b), device=DEV))
-            Hq = -(pim * torch.log(pim.clamp_min(1e-8))).sum(-1).mean()
+            J = pim[:, 0].unsqueeze(2) * pim[:, 1].unsqueeze(1)        # [B,52,52]
+            keep = (pairval.unsqueeze(0) == y.view(len(b), 1, 1)).float()
+            Jc = J * keep
+            Jc = Jc / Jc.sum((1, 2), keepdim=True).clamp_min(1e-12)
+            Hq = -(Jc * torch.log(Jc.clamp_min(1e-12))).sum((1, 2)).mean()
             tw = 1.0 / t
             loss = (-logpy * tw).mean() + gamma_c * (-logpc * tw).mean() - gamma_h * Hq
             opt.zero_grad(); loss.backward()
@@ -229,6 +237,8 @@ def main():
     ap.add_argument("--train_hands", type=int, default=20000)
     ap.add_argument("--eval_hands", type=int, default=4000)
     ap.add_argument("--nesydm", type=int, default=1, help="include the NeSyDM baseline (n_cards=2)")
+    ap.add_argument("--nesydm_gh_grid", default="0.01",
+                    help="comma list of NeSyDM entropy weights gamma_H to sweep")
     ap.add_argument("--out", default="results_cards_multi.json")
     args = ap.parse_args()
 
@@ -279,13 +289,14 @@ def main():
     }
 
     if args.nesydm and args.n_cards == 2:
-        nesy_post, nesy_racc = [], []
-        for s in range(args.seeds):
-            mn = train_nesydm(xtr, idx_tr, res_tr, args.n_cards, args.epochs, s)
-            post = nesydm_posterior(mn, xte)
-            nesy_post.append(post)
-            nesy_racc.append(result_acc(rc.label_logp(post).exp(), idx_ev, res_ev, args.n_cards))
-        rows["NeSyDM (standalone)"] = concept_row(nesy_post, nesy_racc)
+        for gh in [float(v) for v in args.nesydm_gh_grid.split(",")]:
+            nesy_post, nesy_racc = [], []
+            for s in range(args.seeds):
+                mn = train_nesydm(xtr, idx_tr, res_tr, args.n_cards, args.epochs, s, gamma_h=gh)
+                post = nesydm_posterior(mn, xte)
+                nesy_post.append(post)
+                nesy_racc.append(result_acc(rc.label_logp(post).exp(), idx_ev, res_ev, args.n_cards))
+            rows[f"NeSyDM gH={gh:g}"] = concept_row(nesy_post, nesy_racc)
 
     print("\n===================== SUMMARY =====================")
     print(f"value_map={rc.VALMAP}  n_cards={args.n_cards}  seeds={args.seeds}  epochs={args.epochs}")
