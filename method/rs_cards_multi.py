@@ -166,7 +166,8 @@ def variational_sample(model, imgs, y, pairval):
 
 
 def train_nesydm(x, idx_tr, res_tr, n_cards, epochs, seed,
-                 lr=3e-4, bs=64, gamma_c=2e-5, gamma_h=0.01):
+                 lr=3e-4, bs=64, gamma_c=2e-5, gamma_h=0.01,
+                 orbit_reg=False, orbit_lambda=1.0):
     assert n_cards == 2, "NeSyDM baseline implemented for 2 cards"
     rc.set_seed(seed)
     model = NeSyDMDenoiser().to(DEV)
@@ -193,18 +194,27 @@ def train_nesydm(x, idx_tr, res_tr, n_cards, epochs, seed,
             dense = (valdist @ S).view(len(b), n_cards, V)
             out = conv_result(dense, L)
             logpy = torch.log(out.gather(1, yi.unsqueeze(1)).squeeze(1).clamp_min(1e-8))
-            # CONDITIONAL entropy of q(c|y,x): entropy over the card pairs CONSISTENT with
-            # sum=y (not the global marginal). For C=2 this is exact over the 52x52 pairs,
-            # and maximising it spreads mass within each value-class (within-orbit), not
-            # globally. (Unconditional entropy just flattens everything -> task collapse.)
-            pim = denoiser_pi(model, imgs, torch.full_like(ct, MASK), torch.ones(len(b), device=DEV))
-            J = pim[:, 0].unsqueeze(2) * pim[:, 1].unsqueeze(1)        # [B,52,52]
-            keep = (pairval.unsqueeze(0) == y.view(len(b), 1, 1)).float()
-            Jc = J * keep
-            Jc = Jc / Jc.sum((1, 2), keepdim=True).clamp_min(1e-12)
-            Hq = -(Jc * torch.log(Jc.clamp_min(1e-12))).sum((1, 2)).mean()
             tw = 1.0 / t
-            loss = (-logpy * tw).mean() + gamma_c * (-logpc * tw).mean() - gamma_h * Hq
+            loss = (-logpy * tw).mean() + gamma_c * (-logpc * tw).mean()
+            pim = denoiser_pi(model, imgs, torch.full_like(ct, MASK), torch.ones(len(b), device=DEV))
+            if orbit_reg:
+                # HoTT plug-in: orbit-TARGETED within-orbit consistency replaces the generic
+                # entropy. Pull the denoiser marginal toward its own orbit-average (uniform
+                # within each value-class) -- surgical, so no across-value flattening / knife-edge.
+                pf = pim.reshape(-1, rc.NC)
+                pbar = rc.symmetrize(pf).detach()
+                reg = (pf * (torch.log(pf.clamp_min(1e-8)) - torch.log(pbar.clamp_min(1e-8)))).sum(-1).mean()
+                loss = loss + orbit_lambda * reg
+            else:
+                # standalone NeSyDM: CONDITIONAL entropy over the card pairs consistent with
+                # sum=y (exact over 52x52). Spreads within-orbit but conflates across-value
+                # uncertainty -> the knife-edge in gamma_H.
+                J = pim[:, 0].unsqueeze(2) * pim[:, 1].unsqueeze(1)
+                keep = (pairval.unsqueeze(0) == y.view(len(b), 1, 1)).float()
+                Jc = J * keep
+                Jc = Jc / Jc.sum((1, 2), keepdim=True).clamp_min(1e-12)
+                Hq = -(Jc * torch.log(Jc.clamp_min(1e-12))).sum((1, 2)).mean()
+                loss = loss - gamma_h * Hq
             opt.zero_grad(); loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0)
             opt.step()
@@ -239,6 +249,10 @@ def main():
     ap.add_argument("--nesydm", type=int, default=1, help="include the NeSyDM baseline (n_cards=2)")
     ap.add_argument("--nesydm_gh_grid", default="0.01",
                     help="comma list of NeSyDM entropy weights gamma_H to sweep")
+    ap.add_argument("--nesydm_orbit", type=int, default=0,
+                    help="also run the HoTT hybrid: NeSyDM with within-orbit consistency")
+    ap.add_argument("--nesydm_orbit_grid", default="1.0",
+                    help="comma list of within-orbit lambdas for the hybrid")
     ap.add_argument("--out", default="results_cards_multi.json")
     args = ap.parse_args()
 
@@ -297,6 +311,16 @@ def main():
                 nesy_post.append(post)
                 nesy_racc.append(result_acc(rc.label_logp(post).exp(), idx_ev, res_ev, args.n_cards))
             rows[f"NeSyDM gH={gh:g}"] = concept_row(nesy_post, nesy_racc)
+        if args.nesydm_orbit:
+            for ol in [float(v) for v in args.nesydm_orbit_grid.split(",")]:
+                hp, hr = [], []
+                for s in range(args.seeds):
+                    mn = train_nesydm(xtr, idx_tr, res_tr, args.n_cards, args.epochs, s,
+                                      orbit_reg=True, orbit_lambda=ol)
+                    post = nesydm_posterior(mn, xte)
+                    hp.append(post)
+                    hr.append(result_acc(rc.label_logp(post).exp(), idx_ev, res_ev, args.n_cards))
+                rows[f"NeSyDM+orbit l={ol:g}"] = concept_row(hp, hr)
 
     print("\n===================== SUMMARY =====================")
     print(f"value_map={rc.VALMAP}  n_cards={args.n_cards}  seeds={args.seeds}  epochs={args.epochs}")
