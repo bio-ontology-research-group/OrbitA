@@ -1,0 +1,21 @@
+[project]
+name = "hott-nesy-learning"
+version = "0.1.0"
+description = "Learning-time orbit-averaging / homotopy-cardinality experiments (NeSy)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch==2.5.1",
+    "torchvision==0.20.1",
+    "numpy>=1.26",
+    "scipy>=1.13",
+]
+
+# Pin the CUDA 12.1 wheels (driver 535 / CUDA 12.2 on the 4090 box).
+[[tool.uv.index]]
+name = "pytorch-cu121"
+url = "https://download.pytorch.org/whl/cu121"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu121" }
+torchvision = { index = "pytorch-cu121" }
