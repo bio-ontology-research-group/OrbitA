@@ -1,18 +1,16 @@
 """
-Trainable version of the multiset-WMC bias: does training a perceptor with FLAT WMC
-(NeSyDM's L_y) bias it toward all-distinct, and does the |Aut| (groupoid) correction fix it?
+Does the cardinality (|Aut|) correction's advantage over flat WMC GROW with set size n?
 
-Task: a SET of n=3 MNIST images; the latent is the MULTISET of digits. Data is generated
-UNIFORMLY over multisets (up-to-iso). A shared CNN gives a per-image digit distribution p_i.
-The multiset likelihood is
-    flat(M)      = sum over DISTINCT tuples of M of prod_i p_i(.)      (a proper dist: sum_M flat=1)
-    corrected(M) = flat(M) * |Aut(M)| / Z                              (groupoid / up-to-iso)
-We TRAIN one model with -log flat(M_true) and one with -log corrected(M_true), then report
-multiset-recovery accuracy split by whether the true multiset has a repeat.
+Task: a SET of n MNIST images; the latent is the BAG (multiset) of digits. Data is generated
+UNIFORMLY over bags (up-to-order). One shared CNN gives a per-image digit distribution. The
+bag likelihood is computed exactly two ways:
+    flat(M)      = sum over ordered tuples of M of prod_i p_i(.)      (what NeSyDM does; sum_M flat=1)
+    corrected(M) = flat(M) * |Aut(M)|^lam / Z                         (cardinality / up-to-order)
+where |Aut(M)| = prod_v (count_v!). We TRAIN one model with each loss and report bag accuracy
+(fraction of sets whose guessed bag == true bag; range [0,1], higher better), split by whether
+the true bag has a repeat. Hypothesis: the advantage grows with n (|Aut| varies more).
 
-Claim: flat under-recovers has-repeat examples and over-predicts all-distinct; corrected fixes it.
-
-Run: uv run multiset_train.py --seeds 3 --epochs 8 --out results_multiset_train.json
+Run: uv run multiset_train.py --n 3 --noise 2.5 --lam 1.0 --seeds 3 --epochs 8
 """
 
 import argparse
@@ -31,13 +29,10 @@ from torchvision import datasets
 MNIST_ROOT = os.environ.get("MNIST_ROOT", os.path.expanduser("~/.cache/hott-nesy/mnist"))
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 NC = 10
-N = 3
 
-# enumerate tuples and multisets
-TUPLES = list(it.product(range(NC), repeat=N))                 # 1000
-MULTISETS = list(it.combinations_with_replacement(range(NC), N))  # 220
-MS_ID = {m: i for i, m in enumerate(MULTISETS)}
-NM = len(MULTISETS)
+
+def set_seed(s):
+    random.seed(s); np.random.seed(s); torch.manual_seed(s); torch.cuda.manual_seed_all(s)
 
 
 def aut(m):
@@ -47,16 +42,17 @@ def aut(m):
     return p
 
 
-AUT = torch.tensor([float(aut(m)) for m in MULTISETS])         # [NM]
-HASREP = torch.tensor([len(set(m)) < N for m in MULTISETS])    # [NM] bool
-T0 = torch.tensor([t[0] for t in TUPLES])
-T1 = torch.tensor([t[1] for t in TUPLES])
-T2 = torch.tensor([t[2] for t in TUPLES])
-TUP_MS = torch.tensor([MS_ID[tuple(sorted(t))] for t in TUPLES])  # [1000] -> multiset id
-
-
-def set_seed(s):
-    random.seed(s); np.random.seed(s); torch.manual_seed(s); torch.cuda.manual_seed_all(s)
+def build_struct(n):
+    """Enumerate tuples and bags for set size n; precompute index tensors."""
+    tuples = list(it.product(range(NC), repeat=n))                  # NC^n
+    multisets = list(it.combinations_with_replacement(range(NC), n))
+    ms_id = {m: i for i, m in enumerate(multisets)}
+    tup = torch.tensor(tuples, dtype=torch.long)                    # [T, n]
+    tup_ms = torch.tensor([ms_id[tuple(sorted(t))] for t in tuples])  # [T]
+    auts = torch.tensor([float(aut(m)) for m in multisets])         # [NM]
+    hasrep = torch.tensor([len(set(m)) < n for m in multisets])     # [NM]
+    return dict(n=n, tup=tup, tup_ms=tup_ms, aut=auts, hasrep=hasrep,
+                multisets=multisets, ms_id=ms_id, NM=len(multisets))
 
 
 class CNN(nn.Module):
@@ -80,38 +76,41 @@ def load(train):
     return x, by_digit
 
 
-def make_sets(by_digit, n_sets, seed):
+def make_sets(by_digit, st, n_sets, seed):
     g = random.Random(seed)
-    idx = torch.zeros(n_sets, N, dtype=torch.long)
+    n = st["n"]; M = st["multisets"]
+    idx = torch.zeros(n_sets, n, dtype=torch.long)
     ms = torch.zeros(n_sets, dtype=torch.long)
     for j in range(n_sets):
-        m = MULTISETS[g.randrange(NM)]          # UNIFORM over multisets
+        m = M[g.randrange(len(M))]              # UNIFORM over bags
         digs = list(m); g.shuffle(digs)
         for k, d in enumerate(digs):
             pool = by_digit[d]
             idx[j, k] = pool[g.randrange(len(pool))]
-        ms[j] = MS_ID[m]
+        ms[j] = st["ms_id"][m]
     return idx, ms
 
 
-def multiset_logprobs(model, imgs):
-    """Return (log flat[B,NM], log corrected[B,NM]) from the 3 per-image distributions."""
-    B = imgs.shape[0]
-    p = F.softmax(model(imgs.reshape(B * N, 1, 28, 28)), 1).reshape(B, N, NC)
-    p0, p1, p2 = p[:, 0], p[:, 1], p[:, 2]
-    prod = p0[:, T0] * p1[:, T1] * p2[:, T2]                   # [B,1000]
-    flat = torch.zeros(B, NM, device=imgs.device)
-    flat.index_add_(1, TUP_MS.to(imgs.device), prod)          # [B,NM], sums to 1
-    card = flat * AUT.to(imgs.device)
+def bag_logprobs(model, imgs, st, lam):
+    """log flat[B,NM] and log corrected[B,NM] from the n per-image distributions."""
+    B, n = imgs.shape[0], st["n"]
+    p = F.softmax(model(imgs.reshape(B * n, 1, 28, 28)), 1).reshape(B, n, NC)
+    tup = st["tup"].to(imgs.device)                         # [T,n]
+    prod = torch.ones(B, tup.shape[0], device=imgs.device)  # [B,T]
+    for k in range(n):
+        prod = prod * p[:, k][:, tup[:, k]]
+    flat = torch.zeros(B, st["NM"], device=imgs.device)
+    flat.index_add_(1, st["tup_ms"].to(imgs.device), prod)  # [B,NM], sums to 1
+    card = flat * st["aut"].to(imgs.device).pow(lam)
     card = card / card.sum(1, keepdim=True)
     return flat.clamp_min(1e-12).log(), card.clamp_min(1e-12).log()
 
 
-def train(x, by_digit, epochs, seed, corrected, noise=0.0, n_sets=30000, lr=1e-3, bs=256):
+def train(x, by_digit, st, epochs, seed, corrected, noise, lam, n_sets=30000, lr=1e-3, bs=256):
     set_seed(seed)
     model = CNN().to(DEV)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
-    idx, ms = make_sets(by_digit, n_sets, seed)
+    idx, ms = make_sets(by_digit, st, n_sets, seed)
     for _ in range(epochs):
         model.train()
         perm = torch.randperm(n_sets)
@@ -119,69 +118,88 @@ def train(x, by_digit, epochs, seed, corrected, noise=0.0, n_sets=30000, lr=1e-3
             b = perm[i:i + bs]
             imgs = x[idx[b]].to(DEV); tgt = ms[b].to(DEV)
             if noise > 0:
-                imgs = imgs + noise * torch.randn_like(imgs)   # induce perceptual ambiguity
-            lf, lc = multiset_logprobs(model, imgs)
-            ll = lc if corrected else lf
-            loss = F.nll_loss(ll, tgt)
+                imgs = imgs + noise * torch.randn_like(imgs)
+            lf, lc = bag_logprobs(model, imgs, st, lam)
+            loss = F.nll_loss(lc if corrected else lf, tgt)
             opt.zero_grad(); loss.backward(); opt.step()
     model.eval()
     return model
 
 
+def ece(conf, correct, n_bins=15):
+    """Expected Calibration Error in [0,1], lower=better. conf,correct are 1D tensors."""
+    edges = torch.linspace(0, 1, n_bins + 1)
+    e = 0.0
+    for b in range(n_bins):
+        m = (conf > edges[b]) & (conf <= edges[b + 1])
+        if m.any():
+            e += m.float().mean() * (conf[m].mean() - correct[m].float().mean()).abs()
+    return float(e)
+
+
 @torch.no_grad()
-def evaluate(model, x, by_digit, corrected, noise=0.0, n_sets=10000, seed=999, bs=2048):
-    idx, ms = make_sets(by_digit, n_sets, seed)
-    preds = []
+def evaluate(model, x, by_digit, st, corrected, noise, lam, n_sets=10000, seed=999, bs=1024):
+    idx, ms = make_sets(by_digit, st, n_sets, seed)
+    preds, confs = [], []
     for i in range(0, n_sets, bs):
         imgs = x[idx[i:i + bs]].to(DEV)
         if noise > 0:
             imgs = imgs + noise * torch.randn_like(imgs)
-        lf, lc = multiset_logprobs(model, imgs)
-        preds.append((lc if corrected else lf).argmax(1).cpu())
-    pred = torch.cat(preds)
-    true_rep = HASREP[ms]; pred_rep = HASREP[pred]
-    ok = pred == ms
-    return dict(
-        overall=float(ok.float().mean()),
-        on_distinct=float(ok[~true_rep].float().mean()),
-        on_repeat=float(ok[true_rep].float().mean()),
-        pred_distinct_frac=float((~pred_rep).float().mean()),
-        true_distinct_frac=float((~true_rep).float().mean()),
-    )
+        lf, lc = bag_logprobs(model, imgs, st, lam)
+        prob = (lc if corrected else lf).exp()
+        preds.append(prob.argmax(1).cpu()); confs.append(prob.max(1).values.cpu())
+    pred = torch.cat(preds); conf = torch.cat(confs)
+    rep = st["hasrep"]; tr = rep[ms]; pr = rep[pred]; ok = pred == ms
+    return dict(overall=float(ok.float().mean()),
+                on_distinct=float(ok[~tr].float().mean()),
+                on_repeat=float(ok[tr].float().mean()),
+                ece=ece(conf, ok),
+                ece_repeat=ece(conf[tr], ok[tr]),
+                pred_distinct=float((~pr).float().mean()),
+                true_distinct=float((~tr).float().mean()))
 
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--n", type=int, default=3)
+    ap.add_argument("--noise", type=float, default=2.5)
+    ap.add_argument("--lam", type=float, default=1.0)
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--epochs", type=int, default=8)
-    ap.add_argument("--noise", type=float, default=0.0)
     ap.add_argument("--out", default="results_multiset_train.json")
     args = ap.parse_args()
-    print(f"device={DEV}  trainable multiset WMC  n={N} V={NC}  {NM} multisets  "
-          f"noise={args.noise}  seeds={args.seeds}")
+    st = build_struct(args.n)
+    print(f"device={DEV}  n={args.n}  bags={st['NM']}  tuples={st['tup'].shape[0]}  "
+          f"noise={args.noise} lam={args.lam} seeds={args.seeds}")
 
     x, by_digit = load(True); xte, byte = load(False)
-    res = {"flat WMC": [], "corrected (xAut)": []}
+    rows = {"flat": [], "corrected": []}
     for s in range(args.seeds):
-        mf = train(x, by_digit, args.epochs, s, corrected=False, noise=args.noise)
-        res["flat WMC"].append(evaluate(mf, xte, byte, corrected=False, noise=args.noise))
-        mc = train(x, by_digit, args.epochs, s, corrected=True, noise=args.noise)
-        res["corrected (xAut)"].append(evaluate(mc, xte, byte, corrected=True, noise=args.noise))
+        mf = train(x, by_digit, st, args.epochs, s, False, args.noise, args.lam)
+        rows["flat"].append(evaluate(mf, xte, byte, st, False, args.noise, args.lam))
+        mc = train(x, by_digit, st, args.epochs, s, True, args.noise, args.lam)
+        rows["corrected"].append(evaluate(mc, xte, byte, st, True, args.noise, args.lam))
 
-    summary = {k: {m: float(np.mean([r[m] for r in v])) for m in v[0]} for k, v in res.items()}
-    print("\n===================== SUMMARY =====================")
-    print(f"trainable multiset recovery  n={N}  epochs={args.epochs}")
-    print(f"  (true all-distinct frac = {summary['flat WMC']['true_distinct_frac']:.3f})")
-    print("  method              overall   on all-distinct   on has-repeat   pred-all-distinct")
-    for k, r in summary.items():
-        print(f"  {k:<18}  {r['overall']:.3f}     {r['on_distinct']:.3f}           "
-              f"{r['on_repeat']:.3f}          {r['pred_distinct_frac']:.3f}")
-    print("\nReading: if flat WMC < corrected on has-repeat and over-predicts all-distinct, the")
-    print("flat-WMC training bias is real and the |Aut| (groupoid) correction fixes it at LEARNING time.")
+    summ = {k: {m: float(np.mean([r[m] for r in v])) for m in v[0]} for k, v in rows.items()}
+    gap_rep = summ["corrected"]["on_repeat"] - summ["flat"]["on_repeat"]
+    gap_all = summ["corrected"]["overall"] - summ["flat"]["overall"]
+    gap_ece = summ["corrected"]["ece"] - summ["flat"]["ece"]
+    print(f"\n=== MODEL: our CNN + exact bag-WMC. n={args.n}  noise={args.noise} lam={args.lam}  "
+          f"(true all-distinct frac={summ['flat']['true_distinct']:.3f}) ===")
+    print("  acc in [0,1] HIGHER better | ECE in [0,1] LOWER better")
+    print("  counting    acc-overall  acc-distinct  acc-repeat | ECE-all  ECE-repeat  pred-distinct")
+    for k in ("flat", "corrected"):
+        r = summ[k]
+        lbl = "flat (=NeSyDM)" if k == "flat" else "corrected(Aut)"
+        print(f"  {lbl:<14} {r['overall']:.3f}        {r['on_distinct']:.3f}        "
+              f"{r['on_repeat']:.3f}    | {r['ece']:.3f}    {r['ece_repeat']:.3f}      {r['pred_distinct']:.3f}")
+    print(f"  GAP corrected-flat:  acc-overall {gap_all:+.3f}  acc-repeat {gap_rep:+.3f}  "
+          f"ECE-all {gap_ece:+.3f} (negative = corrected better calibrated)")
 
+    summ["gap_overall"] = gap_all; summ["gap_on_repeat"] = gap_rep; summ["gap_ece"] = gap_ece; summ["n"] = args.n
     with open(args.out, "w") as f:
-        json.dump(summary, f, indent=2)
-    print(f"\nwrote {args.out}")
+        json.dump(summ, f, indent=2)
+    print(f"wrote {args.out}")
 
 
 if __name__ == "__main__":
