@@ -8,3 +8,7 @@ resources/*.pdf
 
 # working report (moves into the paper, not committed)
 report.html
+report-slides.html
+
+# nested Overleaf paper repo — tracked separately, never swept into the project repo
+paper/

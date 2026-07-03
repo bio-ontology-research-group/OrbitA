@@ -1,0 +1,286 @@
+"""
+Preliminary test: does ORBIT-AWARE (group-averaged) RLOO fix NeSyDM's failure on has-a-repeat?
+
+Background: on has-a-repeat (n MNIST images, y=1 iff two digits match), NeSyDM-style SAMPLING
+(RLOO) fails (~0.50) because the reward is diffuse under the S_10 value-relabeling symmetry;
+exact WMC learns it (~0.96). Hypothesis: Rao-Blackwellizing the RLOO score over that S_10
+symmetry (which leaves has-repeat invariant) cuts gradient variance and lets sampling learn.
+
+Three estimators, SAME CNN + task:
+  exact       : gradient of exact P(has-repeat) via subset-DP (reference; grad-std 0; ~0.96).
+  rloo        : vanilla RLOO, K samples, leave-one-out baseline (NeSyDM core; expect ~0.50).
+  rloo_orbit  : group-averaged RLOO -- replace each sample's score dlog q(w) with the
+                q-weighted average of dlog q over M sampled S_10 relabelings of w. Relabelings
+                preserve has-repeat and span w's partition-class, so this is a (self-normalized)
+                Rao-Blackwell of the score over the orbit. Reward is unchanged (S_10-invariant).
+
+Hygiene: per-epoch training log (loss + gradient-std) and per-instance predictions
+(P(has-repeat) + label) saved under runs_orbit/<tag>/, so any metric is recomputable and a
+failed run is inspectable.
+
+Run: uv run groupavg_rloo.py --n 3 --epochs 6 --K 64 --M 16 --seeds 3
+"""
+
+import argparse, json, os, random, time
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torchvision import datasets
+
+MNIST_ROOT = os.environ.get("MNIST_ROOT", os.path.expanduser("~/.cache/hott-nesy/mnist"))
+DEV = "cuda" if torch.cuda.is_available() else "cpu"
+NC = 10       # MNIST digit classes; V (used value support) <= NC is the symmetry-size knob
+
+_DP_CACHE = {}
+def dp_tables(V):                                         # per-V subset-DP transition tables
+    if V not in _DP_CACHE:
+        tgt = [[] for _ in range(V)]; src = [[] for _ in range(V)]
+        for S in range(1 << V):
+            for v in range(V):
+                if S & (1 << v):
+                    tgt[v].append(S); src[v].append(S ^ (1 << v))
+        _DP_CACHE[V] = ([torch.tensor(t) for t in tgt], [torch.tensor(s) for s in src])
+    return _DP_CACHE[V]
+
+
+def set_seed(s):
+    random.seed(s); np.random.seed(s); torch.manual_seed(s); torch.cuda.manual_seed_all(s)
+
+
+class CNN(nn.Module):
+    def __init__(self, V=NC):
+        super().__init__()
+        self.c1 = nn.Conv2d(1, 16, 3, padding=1); self.c2 = nn.Conv2d(16, 32, 3, padding=1)
+        self.fc1 = nn.Linear(32 * 7 * 7, 64); self.head = nn.Linear(64, V)
+
+    def forward(self, x):
+        x = F.max_pool2d(F.relu(self.c1(x)), 2); x = F.max_pool2d(F.relu(self.c2(x)), 2)
+        return self.head(F.relu(self.fc1(x.flatten(1))))
+
+
+def p_all_distinct(p):                                    # p:[B,n,V] -> [B]  (V from p.shape)
+    B, n, V = p.shape
+    TGT, SRC = dp_tables(V)
+    dp = p.new_zeros(B, 1 << V); dp[:, 0] = 1.0
+    for t in range(n):
+        nd = p.new_zeros(B, 1 << V); pt = p[:, t]
+        for v in range(V):
+            nd[:, TGT[v].to(p.device)] += dp[:, SRC[v].to(p.device)] * pt[:, v:v + 1]
+        dp = nd
+    return dp.sum(1)
+
+
+def load(train):
+    ds = datasets.MNIST(MNIST_ROOT, train=train, download=True)
+    x = ((ds.data.float() / 255.0 - 0.1307) / 0.3081).unsqueeze(1)
+    return x, ds.targets.long()
+
+
+def make_sets(y, n, n_sets, seed):
+    g = torch.Generator().manual_seed(seed)
+    idx = torch.randint(0, len(y), (n_sets, n), generator=g)
+    digs = y[idx]
+    has_rep = torch.tensor([len(set(r.tolist())) < n for r in digs]).long()
+    return idx, has_rep
+
+
+def make_sets_balanced(y, n, n_sets, seed, V=NC):
+    """~50/50 has-repeat vs all-distinct over the first V digit values (needs n <= V)."""
+    g = random.Random(seed)
+    by_digit = [(y == d).nonzero().flatten() for d in range(V)]
+    idx = torch.zeros(n_sets, n, dtype=torch.long); lab = torch.zeros(n_sets, dtype=torch.long)
+    for j in range(n_sets):
+        if g.random() < 0.5:                                  # all-distinct (needs n <= V)
+            digs = g.sample(range(V), n); lab[j] = 0
+        else:                                                 # forced repeat (a pair of digit d)
+            d = g.randrange(V)
+            digs = [d, d] + [g.randrange(V) for _ in range(n - 2)]; g.shuffle(digs); lab[j] = 1
+        for k, dd in enumerate(digs):
+            pool = by_digit[dd]; idx[j, k] = pool[g.randrange(len(pool))]
+    return idx, lab
+
+
+def gen_sets(y, n, n_sets, seed, balanced, V=NC):
+    return make_sets_balanced(y, n, n_sets, seed, V) if balanced else make_sets(y, n, n_sets, seed)
+
+
+def probs(model, imgs):
+    B, n = imgs.shape[:2]
+    return F.softmax(model(imgs.reshape(B * n, 1, 28, 28)), 1).reshape(B, n, -1)
+
+
+# ---- sampling + estimators ----
+def sample_worlds(p, K):                                  # p[B,n,10] -> w[B,K,n]
+    B, n, _ = p.shape
+    w = torch.distributions.Categorical(probs=p).sample((K,))   # [K,B,n]
+    return w.permute(1, 0, 2).contiguous()                # [B,K,n]
+
+
+def world_logq(p, w):                                     # p[B,n,V], w[B,K,n] -> [B,K]
+    B, K, n = w.shape; V = p.shape[-1]
+    pe = p.unsqueeze(1).expand(B, K, n, V)
+    return torch.log(pe.gather(3, w.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12)).sum(-1)
+
+
+def world_logq_multi(p, wr):                              # p[B,n,V], wr[B,K,M,n] -> [B,K,M]
+    B, K, M, n = wr.shape; V = p.shape[-1]
+    pe = p.view(B, 1, 1, n, V).expand(B, K, M, n, V)
+    return torch.log(pe.gather(4, wr.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12)).sum(-1)
+
+
+def has_rep(w):                                           # w[...,n] -> bool[...]
+    n = w.shape[-1]
+    eq = (w.unsqueeze(-1) == w.unsqueeze(-2)).sum(-1).sum(-1)
+    return eq > n
+
+
+def rloo_loss(p, y, K, M=0):
+    w = sample_worlds(p, K)                               # [B,K,n]
+    r = (has_rep(w).long() == y[:, None]).float()         # reward: sampled label == true label
+    b = (r.sum(1, keepdim=True) - r) / (K - 1)
+    adv = (r - b).detach()
+    if M == 0:                                            # vanilla RLOO
+        score = world_logq(p, w)                          # [B,K]
+    else:                                                 # group-averaged (orbit) RLOO over S_V
+        dev = w.device; V = p.shape[-1]
+        perms = torch.stack([torch.randperm(V, device=dev) for _ in range(M)])  # [M,V]
+        perms[0] = torch.arange(V, device=dev)            # anchor identity
+        wr = perms[:, w].permute(1, 2, 0, 3).contiguous()  # [B,K,M,n]
+        logq_r = world_logq_multi(p, wr)                  # [B,K,M]
+        wts = torch.softmax(logq_r.detach(), dim=-1)      # q-weighted orbit posterior
+        score = (wts * logq_r).sum(-1)                    # [B,K] Rao-Blackwell score
+    return -(adv * score).mean()
+
+
+def _flatgrad(model):
+    return torch.cat([g.grad.flatten() for g in model.parameters() if g.grad is not None])
+
+
+def exact_reward_grad(model, imgs, y):
+    """Exact gradient of the SAME objective RLOO targets: E[r]=P(sampled label == y)."""
+    model.zero_grad(set_to_none=True)
+    p = probs(model, imgs)
+    pad = p_all_distinct(p)
+    P_correct = torch.where(y.bool(), 1 - pad, pad)       # P(has_rep(w)==y)
+    (-P_correct.mean()).backward()                        # loss = -E[r]  (same sign as rloo_loss)
+    g = _flatgrad(model); model.zero_grad(set_to_none=True); return g
+
+
+def grad_diag(model, imgs, y, K, M, T=12):
+    """Return (grad_std, cos_mean, cos_draw): noise magnitude, estimator-direction alignment to
+    the exact gradient, and mean per-draw alignment (SNR). Cosines in [-1,1], higher=better."""
+    gex = exact_reward_grad(model, imgs, y); gexn = gex / gex.norm().clamp_min(1e-12)
+    draws = []
+    for _ in range(T):
+        model.zero_grad(set_to_none=True)
+        p = probs(model, imgs)
+        rloo_loss(p, y, K, M).backward()
+        draws.append(_flatgrad(model))
+    model.zero_grad(set_to_none=True)
+    D = torch.stack(draws)                                # [T,P]
+    gstd = float(D.std(0).mean())
+    mg = D.mean(0)
+    cos_mean = float(torch.dot(mg / mg.norm().clamp_min(1e-12), gexn))
+    cos_draw = float((D / D.norm(dim=1, keepdim=True).clamp_min(1e-12) @ gexn).mean())
+    return gstd, cos_mean, cos_draw
+
+
+def ece(conf, correct, n_bins=15):
+    edges = torch.linspace(0, 1, n_bins + 1); e = 0.0
+    for b in range(n_bins):
+        m = (conf > edges[b]) & (conf <= edges[b + 1])
+        if m.any():
+            e += m.float().mean() * (conf[m].mean() - correct[m].float().mean()).abs()
+    return float(e)
+
+
+@torch.no_grad()
+def evaluate(model, x, y, n, balanced=False, V=NC, n_sets=10000, seed=999, bs=2048):
+    idx, lab = gen_sets(y, n, n_sets, seed, balanced, V)
+    P = []
+    for i in range(0, n_sets, bs):
+        p = probs(model, x[idx[i:i + bs]].to(DEV))
+        P.append((1 - p_all_distinct(p)).cpu())
+    P = torch.cat(P); conf = torch.where(P > 0.5, P, 1 - P); corr = (P > 0.5).long() == lab
+    return dict(label_acc=float(corr.float().mean()), label_ece=ece(conf, corr),
+                rep_rate=float(lab.float().mean())), P.numpy(), lab.numpy()
+
+
+def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0, anneal=False,
+          V=NC, n_sets=30000, lr=1e-3, bs=128):
+    set_seed(seed); model = CNN(V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
+    idx, lab = gen_sets(y, n, n_sets, seed, balanced, V)
+    logf = os.path.join(logdir, f"{method}_seed{seed}.log"); open(logf, "w").close()
+    for ep in range(epochs):
+        cur_beta = beta * (1 - ep / max(epochs - 1, 1)) if anneal else beta   # linear decay to 0
+        model.train(); perm = torch.randperm(n_sets); t0 = time.time(); tot = 0.0; nb = 0
+        for i in range(0, n_sets, bs):
+            b = perm[i:i + bs]; imgs = x[idx[b]].to(DEV); yb = lab[b].to(DEV)
+            p = probs(model, imgs)
+            if method == "exact":
+                Prep = (1 - p_all_distinct(p)).clamp(1e-6, 1 - 1e-6)
+                loss = F.binary_cross_entropy(Prep, yb.float())
+            else:
+                loss = rloo_loss(p, yb, K, M if method == "rloo_orbit" else 0)
+                if cur_beta > 0:                              # entropy bonus: fight policy collapse
+                    H = -(p.clamp_min(1e-9).log() * p).sum(-1).mean()
+                    loss = loss - cur_beta * H
+            opt.zero_grad(); loss.backward(); opt.step(); tot += float(loss); nb += 1
+        # diagnostics on a fixed batch (skip for exact -> aligns with itself)
+        gsd = 0.0; cos_mean = 1.0; cos_draw = 1.0
+        if method != "exact":
+            fb = perm[:bs]
+            gsd, cos_mean, cos_draw = grad_diag(model, x[idx[fb]].to(DEV), lab[fb].to(DEV),
+                                                K, M if method == "rloo_orbit" else 0)
+        with open(logf, "a") as f:
+            f.write(f"epoch {ep}\tloss {tot / nb:.5f}\tgrad_std {gsd:.4e}\t"
+                    f"cos_mean {cos_mean:.4f}\tcos_draw {cos_draw:.4f}\ttime_s {time.time() - t0:.1f}\n")
+    model.eval(); return model
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n", type=int, default=3); ap.add_argument("--epochs", type=int, default=6)
+    ap.add_argument("--K", type=int, default=64); ap.add_argument("--M", type=int, default=16)
+    ap.add_argument("--seeds", type=int, default=3); ap.add_argument("--n_sets", type=int, default=30000)
+    ap.add_argument("--V", type=int, default=NC, help="value support (|G|=V!); symmetry-size knob, n<=V")
+    ap.add_argument("--balanced", action="store_true", help="~50/50 has-repeat sampling")
+    ap.add_argument("--beta", type=float, default=0.0, help="entropy bonus weight (anti-collapse)")
+    ap.add_argument("--anneal", action="store_true", help="linearly decay beta to 0 over epochs")
+    ap.add_argument("--methods", default="exact,rloo,rloo_orbit", help="comma list of estimators to run")
+    ap.add_argument("--outdir", default="runs_orbit")
+    args = ap.parse_args()
+    tag = f"n{args.n}_K{args.K}_M{args.M}" + (f"_V{args.V}" if args.V != NC else "") + \
+          ("_bal" if args.balanced else "") + \
+          (f"_b{args.beta:g}" + ("anneal" if args.anneal else "") if args.beta > 0 else "")
+    outdir = os.path.join(args.outdir, tag); logdir = os.path.join(outdir, "logs")
+    preddir = os.path.join(outdir, "preds"); os.makedirs(logdir, exist_ok=True); os.makedirs(preddir, exist_ok=True)
+    print(f"device={DEV} n={args.n} K={args.K} M={args.M} seeds={args.seeds} out={outdir}")
+
+    xtr, ytr = load(True); xte, yte = load(False)
+    methods = args.methods.split(",")
+    summ = {m: [] for m in methods}
+    for s in range(args.seeds):
+        for m in methods:
+            model = train(m, xtr, ytr, args.n, args.epochs, s, args.K, args.M, logdir,
+                          balanced=args.balanced, beta=args.beta, anneal=args.anneal, V=args.V,
+                          n_sets=args.n_sets)
+            r, P, lab = evaluate(model, xte, yte, args.n, balanced=args.balanced, V=args.V)
+            np.savez_compressed(os.path.join(preddir, f"{m}_seed{s}.npz"), p_hasrep=P, label=lab)
+            summ[m].append(r)
+    print(f"\n=== has-a-repeat n={args.n} beta={args.beta} | acc[0,1] up, ECE[0,1] down "
+          f"(rep-rate {summ[methods[0]][0]['rep_rate']:.3f}) ===")
+    out = {}
+    for m in methods:
+        acc = float(np.mean([r["label_acc"] for r in summ[m]]))
+        ecev = float(np.mean([r["label_ece"] for r in summ[m]]))
+        print(f"  {m:<11} label-acc {acc:.3f}  label-ECE {ecev:.3f}")
+        out[m] = dict(label_acc=acc, label_ece=ecev)
+    with open(os.path.join(outdir, "summary.json"), "w") as f:
+        json.dump(out, f, indent=2)
+    print(f"predictions+logs under {outdir}")
+
+
+if __name__ == "__main__":
+    main()
