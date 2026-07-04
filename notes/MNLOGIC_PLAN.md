@@ -35,6 +35,39 @@ Stage-1 figure on an established benchmark.
 3. Run vanilla vs orbit, N seeds, per config; save per-instance preds + logs (hygiene).
 4. Compute escape-rate; make the escape-rate-vs-|G| plot. Add as the external-validity result to C1.
 
+## VALIDATED SETUP (2026-07-04, on ibex, CPU-only) — pipeline confirmed working
+Env (two uv venvs, py3.10; skip Blender-only `bpy`/`mathutils` — not needed for MNISTLogic):
+- gen: `rsbench-code/rssgen/.venv-rssgen` (sympy 1.10.1, numpy 1.21.6, matplotlib 3.5.3,
+  python-mnist, joblib, tqdm, pillow, **pyyaml** [missing from requirements.txt]).
+- count: `rsbench-code/rsscount/.venv-rsscount` (pyeda 0.29.0, pyapproxmc 4.1.24, scikit-learn, numpy).
+Generate: `python -m rssgen examples_config/xor_ibex.yml xor <OUT> --n_samples N` (xor_ibex.yml = xor.yml
+with ABSOLUTE `mnist_path` → reuse `neurosymbolic-diffusion/data/MNIST/raw`). Out: `mnlogic_data/`.
+
+**Data format (for the adapter):** per-split dirs `train/ val/ test/ ood/`, each with paired
+`{i}.png` + `{i}.joblib`. Image = **RGBA uint8, 28 × (28·n_digits)** (n_digits=3 → 28×84), a horizontal
+strip of 28×28 MNIST tiles, grayscale (imsave cmap=gray). **Loader: convert to L / one channel, slice
+into n_digits 28×28 tiles.** `.joblib` = dict `{"label": bool, "meta": {"concepts": [bool,...]}}` —
+per-digit bits (each rendered as a handwritten '0'/'1'); `label = logic(concepts)`. Train label-balanced
+~50/50. `combinations_in_distribution` picks the ID concept-worlds; other worlds go to `ood/`
+(strings read MSB→a, e.g. "001"=(a,b,c)=(F,F,T)).
+
+**countrss (|G|):** `gen-rss-count.py` counts RS solutions = |G|. `-E` = exact enumerate (small only);
+README's positional `cnf and.cnf` is stale → use `cnf -f FILE`. Validation: `xor -n 3 -E` → 24. ✓
+
+**|G| ladder — knob = the `logic` formula** (keep n_digits=3 so the loader is unchanged; just swap the
+`logic:` line and regenerate). Measured exact |G| (no concept sup):
+
+| rung | logic | \|G\| |
+|---|---|---|
+| 1 | `Or(And(a,b), Not(c))` (default) | **2** |
+| 2 | `And(a, And(b, c))` | **6** |
+| 3 | `And(a, b)` | **8** |
+| 4 | `Xor(a, Xor(b, c))` | **24** |
+
+(Default config is LOW-symmetry |G|=2. XOR n=2→3 is 4→24; scale |G| further by raising n_digits with a
+parity formula. Use `count-amc.py` for approximate counts of large tasks.) countrss per rung:
+`gen-rss-count.py cnf -f <formula>.cnf -E` (or `xor -n 3 -E` for rung 4).
+
 ## Open question for FZ
 Adapter direction: (a) bring MNISTLogic data INTO our `groupavg_rloo.py` harness (keeps our clean
 orbit implementation; more data-plumbing), or (b) graft orbit-averaged `rloo_loss` INTO rsseval's
