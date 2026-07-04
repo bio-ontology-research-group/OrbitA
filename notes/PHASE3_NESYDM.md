@@ -86,6 +86,36 @@ strengthens C1 (the collapse is method-general, incl. SOTA), not just an RLOO ar
    cleanest control for the C1 claim. Cheap follow-up run.
 4. Keep A intact: C1–C3 and the ORBIT_RLOO results stand on our own RLOO regardless.
 
+## 10-SEED ESCAPE ABLATION (2026-07-04, ibex, has-a-repeat n=4, 12 epochs) — C4-via-graft FAILS
+Full 2x2 x 10 seeds on REAL NeSyDM, identifiability-safe metrics. label_acc base rate ~0.50 (balanced).
+
+| cell | label_acc (mean±sd) | escape@0.70 | eq_pattern_acc | concept_acc_modG |
+|---|---|---|---|---|
+| vanilla (M0, low-ent)        | 0.506 ± 0.013 | **0/10** | 0.310 | 0.159 |
+| orbit (M16, low-ent)         | 0.501 ± 0.008 | **0/10** | 0.298 | 0.156 |
+| entropy (M0, ent0.1+denois)  | 0.497 ± 0.008 | **0/10** | 0.316 | 0.152 |
+| orbit+entropy (M16, ...)     | 0.502 ± 0.000 | **0/10** | 0.232 | 0.134 |
+
+**ALL four cells collapse (label_acc ~0.50, 0% escape), including orbit+entropy.** Even on the
+identifiable metrics (eq_pattern_acc low ~0.3, concept_acc_modG ~0.15 ≈ chance) the model recovers
+nothing — so the failure is NOT the unidentifiability ceiling, it is real collapse. **The naive graft
+(orbit-averaging + NeSyDM's own entropy knob) does NOT rescue NeSyDM.**
+
+**Honest reading + caveats.**
+- Confirms Phase-3's H1 at 10 seeds: NeSyDM's shortcut is a stable optimum its own machinery falls into;
+  the score-direction fix (orbit-averaging) has no purchase. Reinforces C1 (SOTA collapses too).
+- Does NOT prove orbit-averaging can't ever help NeSyDM, because two principled levers are UNtested:
+  (1) **H2 not fixed** — the graft averages over ALL positions, so carry-over unmasking partially
+  collapses the orbit (ESS ~5/16, measured earlier); the correct fix averages over FREE positions only.
+  (2) NeSyDM's `entropy_weight` is NOT the same lever as our RLOO's entropy stabilizer (it weights
+  q/denoising entropy, not the policy entropy); 0.1 may be the wrong knob/scale.
+- Contrast: our OWN clean RLOO (groupavg_rloo) DID reach reliable escape with orbit+entropy (Stage-1:
+  orbit+β0.01 → 10/10). So orbit-averaging WORKS in the clean method; the blocker is NeSyDM-specific.
+
+**Strategic implication.** Lead the paper/external-validity with the CLEAN method (orbit-averaging works,
+C1+C3, reliable). Treat NeSyDM/C4 as: "SOTA also collapses; the naive graft doesn't rescue it — a
+faithful fix needs free-position orbit-averaging (H2)." Try H2 (task #4) but don't gate the paper on it.
+
 ## CAVEAT (FZ, 2026-07-04) — the control metric must be identifiability-aware
 has-a-repeat is **concept-(value-)unidentifiable**: the label is invariant under relabeling the digit
 values, so raw concept-acc ~0.10 is PARTLY the identifiability ceiling, NOT purely collapse. So the
