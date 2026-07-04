@@ -71,21 +71,49 @@ def probs(model, imgs):                                    # imgs[B,n,1,28,28] -
     return F.softmax(model(imgs.reshape(B * n, 1, 28, 28)), 1).reshape(B, n, -1)
 
 
-def rloo_loss(p, y, formula_fn, K, M=0):
-    w = sample_worlds(p, K)                                # [B,K,n] bits in {0,..,V-1}
+def flip_group(formula_fn, n):
+    """The label-preserving per-digit bit-relabeling group = {mask in {0,1}^n : f(w^mask)=f(w) for all
+    w}. Bit-flip masks form a group (closed under XOR); averaging the RLOO score over w->w^mask for
+    mask in this group is a valid Rao-Blackwellization over (a subgroup of) the reward symmetry.
+    Distinct from countrss |G| (the x-axis / task ambiguity); this is the group we average over."""
+    worlds = torch.tensor([[int(b) for b in f"{v:0{n}b}"] for v in range(2 ** n)])  # [2^n, n]
+    fw = formula_fn(worlds)                                                          # [2^n]
+    masks = []
+    for mv in range(2 ** n):
+        mask = torch.tensor([int(b) for b in f"{mv:0{n}b}"])
+        if torch.equal(formula_fn(worlds ^ mask), fw):     # preserves label on ALL worlds
+            masks.append(mask)
+    return torch.stack(masks)                              # [Gflip, n], includes identity (mask 0)
+
+
+def rloo_loss(p, y, formula_fn, K, orbit_masks=None):
+    w = sample_worlds(p, K)                                # [B,K,n] bits in {0,1}
     r = (formula_fn(w) == y[:, None]).float()              # reward: sampled label == true label
     b = (r.sum(1, keepdim=True) - r) / (K - 1)
     adv = (r - b).detach()
-    score = world_logq(p, w)                               # [B,K]  (M>0 orbit added in step 2)
+    if orbit_masks is None:                                # vanilla RLOO
+        score = world_logq(p, w)                           # [B,K]
+    else:                                                  # orbit-averaged over the flip group
+        M = orbit_masks.shape[0]
+        wr = (w.unsqueeze(2) ^ orbit_masks.view(1, 1, M, -1)).contiguous()  # [B,K,M,n]
+        logq_r = world_logq_multi(p, wr)                   # [B,K,M]
+        wts = torch.softmax(logq_r.detach(), dim=-1)       # q-weighted orbit posterior
+        score = (wts * logq_r).sum(-1)                     # [B,K] Rao-Blackwell score
     return -(adv * score).mean()
 
 
 @torch.no_grad()
-def evaluate(model, split):
+def evaluate(model, split, formula_fn, orbit_masks):
     x = split.x.to(DEV); p = probs(model, x)               # [N,n,V]
-    pred_bits = p.argmax(-1)                                # [N,n]
-    concept_acc = float((pred_bits.cpu() == split.c).float().mean())
-    return concept_acc, pred_bits.cpu()
+    pred_bits = p.argmax(-1).cpu()                         # [N,n]
+    true = split.c                                         # [N,n]
+    concept_acc = float((pred_bits == true).float().mean())
+    # concept-acc UP TO the flip group (best label-preserving relabeling): the identifiable quality
+    cg = max(float(((pred_bits ^ m) == true).float().mean()) for m in orbit_masks)
+    # label accuracy: MAP bits -> formula -> compare to true label (the IDENTIFIABLE escape target)
+    label_pred = formula_fn(pred_bits)
+    label_acc = float((label_pred == split.y).float().mean())
+    return dict(concept_acc=concept_acc, concept_acc_modG=cg, label_acc=label_acc), pred_bits
 
 
 def main():
@@ -93,23 +121,28 @@ def main():
     ap.add_argument("--data_dir", required=True)
     ap.add_argument("--formula", default="or_and_notc", choices=list(FORMULAS))
     ap.add_argument("--n_digits", type=int, default=3)
-    ap.add_argument("--epochs", type=int, default=6); ap.add_argument("--K", type=int, default=64)
+    ap.add_argument("--epochs", type=int, default=8); ap.add_argument("--K", type=int, default=64)
     ap.add_argument("--seed", type=int, default=0); ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--bs", type=int, default=64); ap.add_argument("--outdir", default="runs_mnlogic")
+    ap.add_argument("--orbit", action="store_true", help="orbit-average the score over the flip group")
+    ap.add_argument("--beta", type=float, default=0.0, help="entropy bonus weight (anti-collapse stabilizer)")
     args = ap.parse_args()
     fn = FORMULAS[args.formula]
     set_seed(args.seed)
+    all_masks = flip_group(fn, args.n_digits)              # label-preserving flip group (incl. identity)
+    orbit_masks = all_masks.to(DEV) if args.orbit else None
 
     tr = MNLogicSplit(args.data_dir, "train", args.n_digits, fn)
     te = MNLogicSplit(args.data_dir, "test", args.n_digits, fn)
     print(f"loaded train={len(tr.y)} test={len(te.y)} formula={args.formula} "
+          f"flip_group={all_masks.shape[0]} orbit={args.orbit} beta={args.beta} "
           f"label_balance_tr={float(tr.y.float().mean()):.2f} device={DEV}")
 
-    tag = f"{args.formula}_seed{args.seed}"
+    tag = f"{args.formula}_{'orbit' if args.orbit else 'vanilla'}_b{args.beta:g}_s{args.seed}"
     outdir = os.path.join(args.outdir, tag); os.makedirs(outdir, exist_ok=True)
     logf = os.path.join(outdir, "train.log")
     with open(logf, "w") as f:
-        f.write("epoch\ttrain_loss\ttrain_concept_acc\ttest_concept_acc\ttime_s\n")
+        f.write("epoch\ttrain_loss\ttest_label_acc\ttest_concept_acc\ttest_concept_acc_modG\ttime_s\n")
 
     model = CNN(2).to(DEV)                                  # 2 classes: bit 0/1
     opt = torch.optim.Adam(model.parameters(), lr=args.lr)
@@ -119,19 +152,27 @@ def main():
         for i in range(0, N, args.bs):
             b = perm[i:i + args.bs]; imgs = tr.x[b].to(DEV); yb = tr.y[b].to(DEV)
             p = probs(model, imgs)
-            loss = rloo_loss(p, yb, fn, args.K)
+            loss = rloo_loss(p, yb, fn, args.K, orbit_masks)
+            if args.beta > 0:                              # entropy bonus: fight policy collapse
+                H = -(p.clamp_min(1e-9).log() * p).sum(-1).mean()
+                loss = loss - args.beta * H
             opt.zero_grad(); loss.backward(); opt.step(); tot += float(loss); nb += 1
         model.eval()
-        tr_ca, _ = evaluate(model, tr); te_ca, _ = evaluate(model, te)
+        m, _ = evaluate(model, te, fn, all_masks)
         with open(logf, "a") as f:
-            f.write(f"{ep}\t{tot/nb:.5f}\t{tr_ca:.4f}\t{te_ca:.4f}\t{time.time()-t0:.1f}\n")
-        print(f"ep{ep} loss {tot/nb:.4f} train_concept_acc {tr_ca:.3f} test_concept_acc {te_ca:.3f} "
-              f"({time.time()-t0:.0f}s)")
+            f.write(f"{ep}\t{tot/nb:.5f}\t{m['label_acc']:.4f}\t{m['concept_acc']:.4f}\t"
+                    f"{m['concept_acc_modG']:.4f}\t{time.time()-t0:.1f}\n")
+        print(f"ep{ep} loss {tot/nb:.4f} label_acc {m['label_acc']:.3f} "
+              f"concept_acc {m['concept_acc']:.3f} c_modG {m['concept_acc_modG']:.3f} ({time.time()-t0:.0f}s)")
 
-    model.eval(); _, pred = evaluate(model, te)
+    model.eval(); m, pred = evaluate(model, te, fn, all_masks)
+    with open(logf, "a") as f:
+        f.write(f"# TEST\tlabel_acc {m['label_acc']:.4f}\tconcept_acc {m['concept_acc']:.4f}\t"
+                f"concept_acc_modG {m['concept_acc_modG']:.4f}\n")
     np.savez_compressed(os.path.join(outdir, "preds.npz"),
                         pred_bits=pred.numpy(), true_bits=te.c.numpy(), label=te.y.numpy())
-    print(f"saved preds+log under {outdir}")
+    print(f"TEST {args.formula} {'orbit' if args.orbit else 'vanilla'}: label_acc {m['label_acc']:.3f} "
+          f"concept_acc_modG {m['concept_acc_modG']:.3f} | saved under {outdir}")
 
 
 if __name__ == "__main__":
