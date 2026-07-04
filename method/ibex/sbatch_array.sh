@@ -23,8 +23,11 @@
 #SBATCH -J hott-nesy
 #SBATCH -o out/%x.%A_%a.out
 #SBATCH -e err/%x.%A_%a.err
-#SBATCH --time=8:00:00
-#SBATCH --mem=64G
+# Default walltime kept SHORT so Slurm backfill schedules us fast. has-repeat 12-epoch
+# runs are ~20-30 min; override per-sweep on the sbatch line (e.g. --time=03:00:00) for
+# heavier jobs like the addition control or large MNLogic configs.
+#SBATCH --time=01:00:00
+#SBATCH --mem=32G
 #SBATCH --cpus-per-task=8
 #SBATCH --gres=gpu:1
 #SBATCH --constraint=[v100|a100]
