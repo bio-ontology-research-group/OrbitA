@@ -68,6 +68,31 @@ README's positional `cnf and.cnf` is stale → use `cnf -f FILE`. Validation: `x
 parity formula. Use `count-amc.py` for approximate counts of large tasks.) countrss per rung:
 `gen-rss-count.py cnf -f <formula>.cnf -E` (or `xor -n 3 -E` for rung 4).
 
+## RESULT (2026-07-04) — orbit-averaging does NOT cleanly transfer to MNLogic parity (important)
+Ran our clean method (mnlogic_train.py) on the parity rung `xor3` (7 ID worlds + 1 OOD, 5000 train,
+8 epochs, 8 seeds). Metric = test label_acc (escape) + concept_acc_modG (clean-solution quality).
+
+- **flip-group sizes are tiny/trivial for most formulas:** or_and_notc=1, and3=1, and2=2, xor3=4.
+  So orbit-averaging (over the label-preserving bit-flip group) is a NO-OP except on parity. The clean
+  reward-symmetry group for these formulas is NOT rich like has-a-repeat's S_V.
+- **xor3, beta=0:** both vanilla and orbit are BIMODAL (label_acc swings 0.0–1.0), roughly equal means
+  (~0.63 vs ~0.67). When ORBIT escapes it lands CLEAN (concept_acc_modG ~1.0); vanilla escapes messy
+  (~0.58). But orbit is NOT more reliable (also total-collapses).
+- **xor3, beta=0.05 (entropy):** orbit collapses ALL seeds to label_acc ~0.50 (chance). Entropy+orbit
+  over-regularizes: averaging over the even-flip group removes the model's ability to COMMIT to a
+  flip-representative, and parity needs that commitment. So orbit HURTS here.
+
+**Why (the real finding):** orbit-averaging helps when the symmetry group is ORTHOGONAL to the
+label-relevant structure (has-a-repeat: label depends only on the S_V-invariant partition, so averaging
+over S_V removes nuisance without removing signal). For PARITY the flip symmetry is ENTANGLED with the
+label (odd flips invert it), so averaging over it destroys the signal the model must commit to. => Our
+orbit-averaging is NOT a general fix for all symmetric-reward tasks; its applicability depends on
+symmetry⊥label. MNLogic-parity is the wrong-fit case. This reshapes the paper's scope claim.
+
+**Caveats (keep preliminary):** single rung (parity), my flip-group orbit construction (≠ countrss |G|
+notion), 8 epochs / 5000 samples, one world-restriction choice. Not a definitive rejection, but a
+strong signal that MNLogic-parity is not the clean external-validity home we hoped.
+
 ## Open question for FZ
 Adapter direction: (a) bring MNISTLogic data INTO our `groupavg_rloo.py` harness (keeps our clean
 orbit implementation; more data-plumbing), or (b) graft orbit-averaged `rloo_loss` INTO rsseval's
