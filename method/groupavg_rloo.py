@@ -26,7 +26,6 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torchvision import datasets
 
 MNIST_ROOT = os.environ.get("MNIST_ROOT", os.path.expanduser("~/.cache/hott-nesy/mnist"))
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
@@ -72,6 +71,7 @@ def p_all_distinct(p):                                    # p:[B,n,V] -> [B]  (V
 
 
 def load(train):
+    from torchvision import datasets                        # lazy: mnlogic_train reuses helpers sans torchvision
     ds = datasets.MNIST(MNIST_ROOT, train=train, download=True)
     x = ((ds.data.float() / 255.0 - 0.1307) / 0.3081).unsqueeze(1)
     return x, ds.targets.long()
