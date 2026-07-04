@@ -85,3 +85,17 @@ strengthens C1 (the collapse is method-general, incl. SOTA), not just an RLOO ar
    config? If yes, it isolates the failure to the symmetric reward (RS), not a config bug — the
    cleanest control for the C1 claim. Cheap follow-up run.
 4. Keep A intact: C1–C3 and the ORBIT_RLOO results stand on our own RLOO regardless.
+
+## CAVEAT (FZ, 2026-07-04) — the control metric must be identifiability-aware
+has-a-repeat is **concept-(value-)unidentifiable**: the label is invariant under relabeling the digit
+values, so raw concept-acc ~0.10 is PARTLY the identifiability ceiling, NOT purely collapse. So the
+naive control framing "concept-acc 0.72 (add) vs 0.10 (repeat)" is confounded — do not use it as-is.
+- Split has-a-repeat into: **unidentifiable** = digit values; **identifiable** = the equality pattern
+  (which images match) and hence the LABEL (repeat vs not, learnable by comparing images).
+- The genuine collapse shows on the IDENTIFIABLE target: NeSyDM label-acc = **0.502 (chance)**, constant
+  ~0.5 prediction — it fails even where success is possible. THAT is the un-confounded evidence.
+- **Fix the control comparison** to identifiability-safe metrics: **label accuracy** (possible in both
+  tasks) and/or **concept accuracy up to G** (best over relabelings / equality-pattern recovery — the
+  quantity orbit-averaging actually targets). Raw concept-acc only valid for the identifiable addition
+  side. TODO: enable y_acc in phase3_control_add.py (currently nan: simple_model gates it out) so we
+  have addition label-acc, and report has-repeat via label-acc + concept-acc-mod-G.
