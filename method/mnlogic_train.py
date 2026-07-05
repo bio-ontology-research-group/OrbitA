@@ -102,6 +102,41 @@ def rloo_loss(p, y, formula_fn, K, orbit_masks=None):
     return -(adv * score).mean()
 
 
+# ---- gradient-direction diagnostic: is vanilla parity's gradient misdirected like has-a-repeat's? ----
+def exact_correct_prob(p, y, formula_fn, n):
+    """P(phi(w)==y) exactly, by enumerating all 2^n worlds (n small). Differentiable in p. p:[B,n,V]."""
+    B, dev = p.shape[0], p.device
+    worlds = torch.tensor([[int(b) for b in f"{v:0{n}b}"] for v in range(2 ** n)], device=dev)  # [W,n]
+    fw = formula_fn(worlds)                                # [W] in {0,1}
+    Wn = worlds.shape[0]
+    idx = worlds.view(1, Wn, n, 1).expand(B, Wn, n, 1)     # [B,W,n,1]
+    pw = p.unsqueeze(1).expand(B, Wn, n, p.shape[-1]).gather(3, idx).squeeze(-1).prod(-1)  # [B,W] P(world)
+    match = (fw.view(1, Wn) == y.view(B, 1)).float()       # [B,W]
+    return (pw * match).sum(-1).clamp_min(1e-12)           # [B]
+
+
+def _flatgrad(model):
+    return torch.cat([g.grad.flatten() for g in model.parameters() if g.grad is not None])
+
+
+def grad_diag(model, imgs, y, formula_fn, orbit_masks, K, T=12):
+    """Return (grad_std, cos_to_exact): does the sampled RLOO gradient point along the EXACT gradient?
+    cos near 1 = aligned (no direction problem); cos near 0 = misdirected (the has-a-repeat disease)."""
+    n = imgs.shape[1]
+    model.zero_grad(set_to_none=True)
+    p = probs(model, imgs)
+    (-exact_correct_prob(p, y, formula_fn, n).log().mean()).backward()   # exact -log P(correct)
+    gex = _flatgrad(model); gexn = gex / gex.norm().clamp_min(1e-12)
+    draws = []
+    for _ in range(T):
+        model.zero_grad(set_to_none=True)
+        rloo_loss(probs(model, imgs), y, formula_fn, K, orbit_masks).backward()
+        draws.append(_flatgrad(model))
+    model.zero_grad(set_to_none=True)
+    D = torch.stack(draws); mg = D.mean(0)
+    return float(D.std(0).mean()), float(torch.dot(mg / mg.norm().clamp_min(1e-12), gexn))
+
+
 @torch.no_grad()
 def evaluate(model, split, formula_fn, orbit_masks):
     x = split.x.to(DEV); p = probs(model, x)               # [N,n,V]
@@ -142,11 +177,13 @@ def main():
     outdir = os.path.join(args.outdir, tag); os.makedirs(outdir, exist_ok=True)
     logf = os.path.join(outdir, "train.log")
     with open(logf, "w") as f:
-        f.write("epoch\ttrain_loss\ttest_label_acc\ttest_concept_acc\ttest_concept_acc_modG\ttime_s\n")
+        f.write("epoch\ttrain_loss\ttest_label_acc\ttest_concept_acc\ttest_concept_acc_modG\t"
+                "grad_std\tcos_to_exact\ttime_s\n")
 
     model = CNN(2).to(DEV)                                  # 2 classes: bit 0/1
     opt = torch.optim.Adam(model.parameters(), lr=args.lr)
     N = len(tr.y)
+    fbx = tr.x[:args.bs].to(DEV); fby = tr.y[:args.bs].to(DEV)   # fixed batch for the grad diagnostic
     for ep in range(args.epochs):
         model.train(); perm = torch.randperm(N); t0 = time.time(); tot = 0.0; nb = 0
         for i in range(0, N, args.bs):
@@ -157,13 +194,14 @@ def main():
                 H = -(p.clamp_min(1e-9).log() * p).sum(-1).mean()
                 loss = loss - args.beta * H
             opt.zero_grad(); loss.backward(); opt.step(); tot += float(loss); nb += 1
+        gstd, cos = grad_diag(model, fbx, fby, fn, orbit_masks, args.K)   # direction diagnostic
         model.eval()
         m, _ = evaluate(model, te, fn, all_masks)
         with open(logf, "a") as f:
             f.write(f"{ep}\t{tot/nb:.5f}\t{m['label_acc']:.4f}\t{m['concept_acc']:.4f}\t"
-                    f"{m['concept_acc_modG']:.4f}\t{time.time()-t0:.1f}\n")
-        print(f"ep{ep} loss {tot/nb:.4f} label_acc {m['label_acc']:.3f} "
-              f"concept_acc {m['concept_acc']:.3f} c_modG {m['concept_acc_modG']:.3f} ({time.time()-t0:.0f}s)")
+                    f"{m['concept_acc_modG']:.4f}\t{gstd:.4e}\t{cos:.4f}\t{time.time()-t0:.1f}\n")
+        print(f"ep{ep} loss {tot/nb:.4f} label_acc {m['label_acc']:.3f} cos_to_exact {cos:.3f} "
+              f"c_modG {m['concept_acc_modG']:.3f} ({time.time()-t0:.0f}s)")
 
     model.eval(); m, pred = evaluate(model, te, fn, all_masks)
     with open(logf, "a") as f:

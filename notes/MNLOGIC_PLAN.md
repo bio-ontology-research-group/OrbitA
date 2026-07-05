@@ -93,6 +93,29 @@ symmetry⊥label. MNLogic-parity is the wrong-fit case. This reshapes the paper'
 notion), 8 epochs / 5000 samples, one world-restriction choice. Not a definitive rejection, but a
 strong signal that MNLogic-parity is not the clean external-validity home we hoped.
 
+## GRADIENT-DIRECTION DIAGNOSTIC (2026-07-05) — the real reason parity fails, orthogonality RETRACTED
+FZ (reviewer-2) showed the earlier "orthogonality/entangled" explanation was wrong: parity's label IS
+invariant under its symmetry group (even-bit-flips) just as has-a-repeat's is under value relabeling, so
+"symmetry vs label" does not separate the working from the failing case. So we measured the actual
+mechanism (cosine between the sampled RLOO gradient and the EXACT gradient, added to mnlogic_train.py
+`grad_diag`, exact P(label) by enumerating all 2^n worlds):
+
+| task | vanilla cos-to-exact | orbit helps? |
+|---|---|---|
+| has-a-repeat | **0.11** (badly misdirected) | YES (orbit realigns → escape) |
+| parity (xor3) | **~0.99–1.00** (already aligned) | NO |
+
+**The real, measured condition:** orbit-averaging fixes the collapse only when the collapse is caused by
+the SAMPLING ESTIMATOR misdirecting (large angle between sampled and exact gradient). On parity the
+sampled gradient already tracks the exact gradient (cos ~1.0), so there is nothing for orbit-averaging
+to correct — which is exactly why it did not help (and, with entropy, can even hurt). The parity
+difficulty (label_acc bimodal 0/0.5/1) is NOT an estimator-direction problem; it is elsewhere (the task
+is degenerate: 1 bit of supervision over 3 hidden bits, each marginally uniform given parity).
+
+This replaces the retracted orthogonality claim with a **measurable, mechanistically-grounded** statement
+verified on both tasks. Caveat (avoid re-overclaiming): only 2 tasks so far; frame as "orbit-averaging
+corrects estimator misdirection; has-a-repeat has it, parity does not," not as a proven universal law.
+
 ## Open question for FZ
 Adapter direction: (a) bring MNISTLogic data INTO our `groupavg_rloo.py` harness (keeps our clean
 orbit implementation; more data-plumbing), or (b) graft orbit-averaged `rloo_loss` INTO rsseval's
