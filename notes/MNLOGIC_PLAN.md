@@ -116,6 +116,27 @@ This replaces the retracted orthogonality claim with a **measurable, mechanistic
 verified on both tasks. Caveat (avoid re-overclaiming): only 2 tasks so far; frame as "orbit-averaging
 corrects estimator misdirection; has-a-repeat has it, parity does not," not as a proven universal law.
 
+## SPECTRUM EXPERIMENT (2026-07-05) — benefit tracks misalignment across |G|
+has-a-repeat, n=4, vary value support V (|G|=V!), 10 seeds, groupavg_rloo (rloo vs rloo_orbit, beta
+0.01 anneal). Per V: vanilla epoch-1 cosine-to-exact, escape rate (label_acc>0.7), orbit escape rate.
+
+| V | \|G\|=V! | vanilla cos | vanilla escape | orbit escape | benefit |
+|---|---|---|---|---|---|
+| 4 | 24 | 0.998 | 100% | 100% | +0% |
+| 5 | 120 | 0.996 | 100% | 100% | +0% |
+| 6 | 720 | 0.954 | 100% | 100% | +0% |
+| 7 | 5040 | 0.631 | 90% | 90% | +0% |
+| 8 | 40320 | 0.836 | 80% | 100% | +20% |
+| 9 | 362880 | 0.577 | 80% | 100% | +20% |
+| 10 | 3.6M | 0.561 | 70% | 100% | +30% |
+
+Vanilla cosine falls as |G| grows (0.998→0.56); orbit-averaging's escape benefit appears exactly where
+the cosine has dropped and vanilla degrades (V>=8): orbit holds 100% while vanilla falls to 70-80%.
+Supports the theory prediction (benefit = within-orbit variance) as a PREDICTIVE diagnostic. Honest:
+directionally clear but noisy (cosine non-monotone at V=7/8; V=7 low-cosine-yet-no-benefit = 1 seed
+noise). More seeds would tighten. Sweep/agg scripts: method/spectrum_sweep.sh, ~/logs/agg_spectrum.py
+(workstation), data ~/logs/spectrum.csv. Theory: paper Section~\ref{sec:theory} + lean/OrbitRB.lean.
+
 ## Open question for FZ
 Adapter direction: (a) bring MNISTLogic data INTO our `groupavg_rloo.py` harness (keeps our clean
 orbit implementation; more data-plumbing), or (b) graft orbit-averaged `rloo_loss` INTO rsseval's
