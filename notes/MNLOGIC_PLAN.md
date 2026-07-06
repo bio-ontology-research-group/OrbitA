@@ -137,6 +137,31 @@ directionally clear but noisy (cosine non-monotone at V=7/8; V=7 low-cosine-yet-
 noise). More seeds would tighten. Sweep/agg scripts: method/spectrum_sweep.sh, ~/logs/agg_spectrum.py
 (workstation), data ~/logs/spectrum.csv. Theory: paper Section~\ref{sec:theory} + lean/OrbitRB.lean.
 
+## TIER-1 #2 CONFIRMED (2026-07-06) — ge3distinct benefits in the VALIDATED harness
+New task **ge3distinct** (y=1 iff the n=4 digits show >=3 distinct values; S_V-invariant, threshold-2 on
+coincidence count, theoretically HARDER than has-a-repeat's threshold-1 "any coincidence").
+
+Screen (spectrum_tasks.py cosine): ge3distinct vanilla cosine drops with V (0.998@V4 -> ~0.05-0.15@V10),
+LOWER than has-a-repeat (~0.56@V10) -> predicts MORE misdirection/benefit. Matches the complexity arg.
+
+First escape attempt used a PARALLEL harness (spectrum_tasks.py escape mode) that FAILED its own control
+(has-a-repeat orbit only ~75% vs validated 100%) -> numbers untrustworthy. **Lesson: always run the
+control; a parallel reimpl of the orbit loss diverged on hyperparams (n_sets 20k vs 30k, sampler).**
+Fixed by PORTING ge3distinct into the validated groupavg_rloo (--task flag; has-a-repeat path byte-identical).
+
+Validated harness (n=4, 10 seeds, 6 ep, K64 M16, beta0.01 anneal, balanced; escape = label_acc>0.7):
+
+| task | vanilla escape | orbit escape | Δ |
+|---|---|---|---|
+| has-a-repeat V=10 (control) | 60% | 100% | reproduces ✓ |
+| ge3distinct V=8 | 70% | 100% | +30pp |
+| ge3distinct V=10 | 40% | 80% | +40pp |
+
+Orbit clearly helps ge3distinct, MORE at higher V (tracks the cosine drop). ge3distinct harder than
+has-a-repeat (orbit 80% vs 100% at V=10; vanilla more misdirected 40% vs 60%) — as complexity predicts.
+Necessity (entropy ON for all): vanilla+entropy DEGRADES with |G| (60% @V=10), orbit+entropy reliable
+(100%). Entropy ablation (beta=0) running to test whether entropy is itself needed.
+
 ## Open question for FZ
 Adapter direction: (a) bring MNISTLogic data INTO our `groupavg_rloo.py` harness (keeps our clean
 orbit implementation; more data-plumbing), or (b) graft orbit-averaged `rloo_loss` INTO rsseval's
