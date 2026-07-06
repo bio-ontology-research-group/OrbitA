@@ -154,24 +154,82 @@ def sets_labels(y, idx, world_label):
     return world_label(y[idx]).long()
 
 
+def make_idx(yt, V, n, n_sets, seed):
+    g = torch.Generator().manual_seed(seed)
+    pool = torch.cat([(yt == d).nonzero().flatten() for d in range(V)])
+    return pool[torch.randint(0, len(pool), (n_sets, n), generator=g)]
+
+
+def make_idx_balanced(yt, V, n, n_sets, seed, world_label, mult=24):
+    """~50/50 sets by label, so majority-prediction scores 0.5 (not the skewed base rate)."""
+    g = torch.Generator().manual_seed(seed)
+    pool = torch.cat([(yt == d).nonzero().flatten() for d in range(V)])
+    cand = pool[torch.randint(0, len(pool), (n_sets * mult, n), generator=g)]
+    lab = world_label(yt[cand]).long()
+    pos, neg = cand[lab == 1], cand[lab == 0]
+    k = min(len(pos), len(neg), n_sets // 2)
+    idx = torch.cat([pos[:k], neg[:k]])
+    return idx[torch.randperm(len(idx), generator=g)]
+
+
+def eval_acc(model, x, idx, lab, exact_p1, bs=256):
+    model.eval(); correct = tot = 0
+    with torch.no_grad():
+        for i in range(0, len(idx), bs):
+            p = probs(model, x[idx[i:i + bs]].to(DEV))
+            pred = (exact_p1(p) > 0.5).long().cpu()
+            correct += (pred == lab[i:i + bs]).sum().item(); tot += len(pred)
+    return correct / tot
+
+
+def train_one(x, yt, idx, lab, tidx, tlab, world_label, exact_p1, V, K, M, epochs, bs, lr):
+    model = CNN(V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
+    for ep in range(epochs):
+        model.train(); perm = torch.randperm(len(idx))
+        for i in range(0, len(idx), bs):
+            b = perm[i:i + bs]
+            loss = rloo_loss(probs(model, x[idx[b]].to(DEV)), lab[b].to(DEV), world_label, K, M)
+            opt.zero_grad(); loss.backward(); opt.step()
+    return eval_acc(model, x, tidx, tlab, exact_p1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--task", default="ge3distinct", choices=list(TASKS) + ["coloring", "sumge"])
+    ap.add_argument("--mode", default="screen", choices=["screen", "escape"])
     ap.add_argument("--V", type=int, default=8); ap.add_argument("--n", type=int, default=4)
     ap.add_argument("--epochs", type=int, default=4); ap.add_argument("--seeds", type=int, default=3)
-    ap.add_argument("--K", type=int, default=64); ap.add_argument("--n_sets", type=int, default=20000)
+    ap.add_argument("--K", type=int, default=64); ap.add_argument("--M", type=int, default=16)
+    ap.add_argument("--n_sets", type=int, default=20000)
     ap.add_argument("--bs", type=int, default=128); ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--thr", type=float, default=0.9)
     args = ap.parse_args()
     world_label, exact_p1 = get_task(args.task, args.n, args.V)
     x, yt = load(True)
+
+    if args.mode == "escape":
+        # vanilla (M=0) vs orbit (M>0); escape = balanced-acc > thr over seeds. Only valid for
+        # S_V-invariant tasks. Balanced sets so majority-prediction scores 0.5, not the base rate.
+        tidx = make_idx_balanced(yt, args.V, args.n, 4000, 9999, world_label); tlab = world_label(yt[tidx]).long()
+        print(f"ESCAPE task={args.task} V={args.V} n={args.n} seeds={args.seeds} thr={args.thr} "
+              f"test_label_rate={float(tlab.float().mean()):.2f} (balanced)")
+        for name, M in [("vanilla", 0), ("orbit", args.M)]:
+            accs = []
+            for seed in range(args.seeds):
+                set_seed(seed)
+                idx = make_idx_balanced(yt, args.V, args.n, args.n_sets, seed, world_label)
+                lab = world_label(yt[idx]).long()
+                acc = train_one(x, yt, idx, lab, tidx, tlab, world_label, exact_p1,
+                                args.V, args.K, M, args.epochs, args.bs, args.lr)
+                accs.append(acc); print(f"  {name} seed{seed} acc {acc:.3f}", flush=True)
+            esc = sum(a > args.thr for a in accs) / len(accs)
+            print(f"== {name}: escape {esc*100:.0f}%  mean_acc {np.mean(accs):.3f} ==", flush=True)
+        return
+
     print(f"SCREEN task={args.task} V={args.V} n={args.n} device={DEV}")
     for seed in range(args.seeds):
         set_seed(seed)
-        # random sets over the first V values
-        g = torch.Generator().manual_seed(seed)
-        pool = torch.cat([(yt == d).nonzero().flatten() for d in range(args.V)])
-        idx = pool[torch.randint(0, len(pool), (args.n_sets, args.n), generator=g)]
-        lab = world_label(yt[idx]).long()
+        idx = make_idx(yt, args.V, args.n, args.n_sets, seed); lab = world_label(yt[idx]).long()
         model = CNN(args.V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=args.lr)
         for ep in range(args.epochs):
             model.train(); perm = torch.randperm(args.n_sets)
