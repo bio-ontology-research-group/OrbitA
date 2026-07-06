@@ -209,6 +209,23 @@ def rloo_loss(p, y, K, M=0, world_label=has_rep):
     return -(adv * score).mean()
 
 
+def indecater_loss(p, y, K, world_label=has_rep):
+    """IndeCateR baseline: sum each concept over ALL its categories exactly, sample the rest (a
+    lower-variance score estimator). Gradient of E[r] for dim i is
+    E_{w_{-i}}[ sum_v grad p_i(v) r(v, w_{-i}) ]; with a per-sample baseline over categories."""
+    B, n, V = p.shape
+    w = sample_worlds(p, K)                               # [B,K,n]
+    dev = w.device
+    total = p.new_zeros(B)
+    for i in range(n):
+        wi = w.unsqueeze(2).repeat(1, 1, V, 1)            # [B,K,V,n]
+        wi[:, :, :, i] = torch.arange(V, device=dev).view(1, 1, V)
+        r = (world_label(wi).long() == y[:, None, None]).float()      # [B,K,V]
+        adv = (r - r.mean(2, keepdim=True)).detach()      # baseline over categories (unbiased)
+        total = total - (p[:, i, :].unsqueeze(1) * adv).sum(2).mean(1)  # [B]
+    return total.mean()
+
+
 def _flatgrad(model):
     return torch.cat([g.grad.flatten() for g in model.parameters() if g.grad is not None])
 
@@ -281,14 +298,17 @@ def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0,
                 Prep = P1.clamp(1e-6, 1 - 1e-6)
                 loss = F.binary_cross_entropy(Prep, yb.float())
             else:
-                loss = rloo_loss(p, yb, K, M if method == "rloo_orbit" else 0, world_label)
+                if method == "indecater":
+                    loss = indecater_loss(p, yb, K, world_label)
+                else:
+                    loss = rloo_loss(p, yb, K, M if method == "rloo_orbit" else 0, world_label)
                 if cur_beta > 0:                              # entropy bonus: fight policy collapse
                     H = -(p.clamp_min(1e-9).log() * p).sum(-1).mean()
                     loss = loss - cur_beta * H
             opt.zero_grad(); loss.backward(); opt.step(); tot += float(loss); nb += 1
-        # diagnostics on a fixed batch (skip for exact -> aligns with itself)
+        # diagnostics on a fixed batch (only for the RLOO variants; grad_diag uses the RLOO estimator)
         gsd = 0.0; cos_mean = 1.0; cos_draw = 1.0
-        if method != "exact":
+        if method in ("rloo", "rloo_orbit"):
             fb = perm[:bs]
             gsd, cos_mean, cos_draw = grad_diag(model, x[idx[fb]].to(DEV), lab[fb].to(DEV),
                                                 K, M if method == "rloo_orbit" else 0,
