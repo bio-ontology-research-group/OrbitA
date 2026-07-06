@@ -39,6 +39,15 @@ no title case, every claim cited or empirically supported). **References: STRICT
 version via **doi2bib** (resolving DOI); DBLP/proceedings if no DOI; arXiv only for unpublished. **If a
 reference can't be resolved, hand it to Fernando — never invent a citation.**
 
+## Grounding external methods (MANDATORY)
+Never implement, reproduce, or cite an external method or baseline from memory. Ground it on the primary
+source: `git clone` the official repo into `~/Git/` and read the actual code, and/or read the paper
+(fetch the PDF, extract the exact equations). Verify the reimplementation matches the source on every
+axis that matters (objective, estimator form, baselines, hyperparameters), and record the source (repo +
+file/function, or paper equation number) in the code and notes. A plausible-from-memory port is a silent
+error: our first IndeCateR port optimized the WRONG objective (linear `E[r]` instead of NLL) and gave
+misleading results until we read `ML-KULeuven/catlog` (cloned at `~/Git/catlog`) and fixed it.
+
 ## Don't re-tangle the directories
 Canonical = this dir (`~/claude-projects/hott-nesy-learning/`). NOT the same as: `~/Git/hott-nesy-learning`
 (laptop, non-git loose copy — redundant), or `~/claude-projects/hott-nesy` (a SEPARATE, submitted
