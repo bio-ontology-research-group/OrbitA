@@ -97,12 +97,14 @@ def main():
     ap.add_argument("--epochs", type=int, default=20); ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--n_sets", type=int, default=20000); ap.add_argument("--bs", type=int, default=128)
     ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--outdir", default="runs_scale")
+    ap.add_argument("--seed", type=int, default=-1, help="run a single seed (for Slurm arrays); -1 = loop --seeds")
     args = ap.parse_args()
     logdir = os.path.join(args.outdir, f"n{args.n}_dim{args.dim}_noise{args.noise:g}")
     os.makedirs(logdir, exist_ok=True)
     print(f"SCALE method={args.method} V={args.V} n={args.n} dim={args.dim} device={DEV}")
     accs, times = [], []
-    for s in range(args.seeds):
+    seeds = [args.seed] if args.seed >= 0 else list(range(args.seeds))
+    for s in seeds:
         acc, ms = run(args.method, args.V, args.n, args.dim, args.noise, args.K, args.M,
                       args.epochs, s, args.n_sets, args.bs, args.lr, logdir)
         accs.append(acc); times.append(ms); print(f"  seed{s} best_acc {acc:.3f} step_ms {ms:.1f}", flush=True)
