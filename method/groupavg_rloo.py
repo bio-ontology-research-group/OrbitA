@@ -349,7 +349,7 @@ def main():
     ap.add_argument("--methods", default="exact,rloo,rloo_orbit", help="comma list of estimators to run")
     ap.add_argument("--task", default="hasrep", choices=list(TASKS), help="reward task (S_V-invariant)")
     ap.add_argument("--lr", type=float, default=1e-3, help="learning rate (tune per method for fairness)")
-    ap.add_argument("--eval_every", type=int, default=0, help="held-out eval every N epochs (learning curve)")
+    ap.add_argument("--eval_every", type=int, default=5, help="held-out eval every N epochs (learning curve; default-on so every run logs its training evolution)")
     ap.add_argument("--outdir", default="runs_orbit")
     args = ap.parse_args()
     world_label, exact_p1 = TASKS[args.task]
