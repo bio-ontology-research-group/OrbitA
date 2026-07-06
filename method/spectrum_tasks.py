@@ -60,15 +60,54 @@ def p_distinct_dist(p):                                  # p[B,n,V] -> [B, n+1] 
 
 
 TASKS = {
-    # world_label(w)->bool ;  exact_p1(p)->P(label=1) [B]
+    # world_label(w)->bool ;  exact_p1(p)->P(label=1) [B]   (V-independent, closed-form DP)
     "hasrep":      (lambda w: has_rep(w),
                     lambda p: 1.0 - p_all_distinct(p)),
     "ge3distinct": (lambda w: num_distinct(w) >= 3,
                     lambda p: p_distinct_dist(p)[:, 3:].sum(1)),
-    # Tier-3: same S_V group as hasrep, but PEAKED reward -> predict low within-orbit variance, no help.
     "allsame":     (lambda w: num_distinct(w) == 1,
                     lambda p: p_distinct_dist(p)[:, 1]),
 }
+
+# ---- general brute-force exact P(label=1) by enumerating all V^n worlds (n small) ----
+_WCACHE = {}
+def enumerate_worlds(n, V, device):
+    key = (n, V)
+    if key not in _WCACHE:
+        grids = torch.meshgrid(*[torch.arange(V) for _ in range(n)], indexing="ij")
+        _WCACHE[key] = torch.stack([g.reshape(-1) for g in grids], -1)   # [V^n, n]
+    return _WCACHE[key].to(device)
+
+
+def exact_p1_brute(p, world_label):                      # p[B,n,V] -> [B] P(label=1)
+    B, n, V = p.shape
+    worlds = enumerate_worlds(n, V, p.device)            # [W,n]
+    lab = world_label(worlds).float()                    # [W]
+    idx = worlds.t().unsqueeze(0).expand(B, n, worlds.shape[0])   # [B,n,W]
+    pw = torch.gather(p, 2, idx).prod(1)                 # [B,W] P(world)
+    return (pw * lab.unsqueeze(0)).sum(1)
+
+
+EDGES_4CYCLE = [(0, 1), (1, 2), (2, 3), (3, 0)]          # a fixed 4-node graph
+def proper_coloring(w, edges=EDGES_4CYCLE):              # w[...,n] -> bool (no edge monochromatic)
+    ok = torch.ones(w.shape[:-1], dtype=torch.bool, device=w.device)
+    for (i, j) in edges:
+        ok = ok & (w[..., i] != w[..., j])
+    return ok
+
+
+def get_task(name, n, V):
+    """Return (world_label, exact_p1). V-dependent tasks use the brute-force exact P."""
+    if name in TASKS:
+        return TASKS[name]
+    if name == "coloring":                               # Tier-2: S_k color symmetry, edge-structured reward
+        wl = proper_coloring
+        return wl, (lambda p: exact_p1_brute(p, wl))
+    if name == "sumge":                                  # Tier-3: sum >= median; NOT S_V-invariant, vanilla should work
+        thr = round(n * (V - 1) / 2)
+        wl = lambda w: w.sum(-1) >= thr
+        return wl, (lambda p: exact_p1_brute(p, wl))
+    raise ValueError(name)
 
 
 def rloo_loss(p, y, world_label, K, M=0):
@@ -117,13 +156,13 @@ def sets_labels(y, idx, world_label):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", default="ge3distinct", choices=list(TASKS))
+    ap.add_argument("--task", default="ge3distinct", choices=list(TASKS) + ["coloring", "sumge"])
     ap.add_argument("--V", type=int, default=8); ap.add_argument("--n", type=int, default=4)
     ap.add_argument("--epochs", type=int, default=4); ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--K", type=int, default=64); ap.add_argument("--n_sets", type=int, default=20000)
     ap.add_argument("--bs", type=int, default=128); ap.add_argument("--lr", type=float, default=1e-3)
     args = ap.parse_args()
-    world_label, exact_p1 = TASKS[args.task]
+    world_label, exact_p1 = get_task(args.task, args.n, args.V)
     x, yt = load(True)
     print(f"SCREEN task={args.task} V={args.V} n={args.n} device={DEV}")
     for seed in range(args.seeds):
