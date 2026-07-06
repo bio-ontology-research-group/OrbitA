@@ -135,9 +135,65 @@ def has_rep(w):                                           # w[...,n] -> bool[...
     return eq > n
 
 
-def rloo_loss(p, y, K, M=0):
+def num_distinct(w):                                      # w[...,n] -> count of distinct values
+    n = w.shape[-1]
+    eq = w.unsqueeze(-1) == w.unsqueeze(-2)
+    earlier = torch.tril(torch.ones(n, n, device=w.device), -1).bool()
+    return (~(eq & earlier).any(-1)).sum(-1)
+
+
+def p_distinct_dist(p):                                   # p[B,n,V] -> [B,n+1] P(#distinct=j), differentiable
+    B, n, V = p.shape
+    TGT, SRC = dp_tables(V)
+    bits = p.new_zeros(V, 1 << V)
+    for v in range(V):
+        bits[v, TGT[v].to(p.device)] = 1.0
+    dp = p.new_zeros(B, 1 << V); dp[:, 0] = 1.0
+    for t in range(n):
+        pt = p[:, t]; mass = pt @ bits; nd = dp * mass
+        for v in range(V):
+            nd[:, TGT[v].to(p.device)] = nd[:, TGT[v].to(p.device)] + dp[:, SRC[v].to(p.device)] * pt[:, v:v + 1]
+        dp = nd
+    popc = torch.tensor([bin(S).count("1") for S in range(1 << V)], device=p.device)
+    out = p.new_zeros(B, n + 1)
+    for j in range(n + 1):
+        out[:, j] = dp[:, (popc == j)].sum(1)
+    return out
+
+
+# task registry: world_label(w)->bool per world ; exact_p1(p)->P(label=1) [B]
+TASKS = {
+    "hasrep":      (lambda w: has_rep(w),           lambda p: 1 - p_all_distinct(p)),
+    "ge3distinct": (lambda w: num_distinct(w) >= 3, lambda p: p_distinct_dist(p)[:, 3:].sum(1)),
+}
+
+
+def make_sets_balanced_task(y, n, n_sets, seed, V, world_label, mult=30):
+    """Generic ~50/50-by-task-label sampler (for tasks other than has-a-repeat)."""
+    g = torch.Generator().manual_seed(seed)
+    pool = torch.cat([(y == d).nonzero().flatten() for d in range(V)])
+    cand = pool[torch.randint(0, len(pool), (n_sets * mult, n), generator=g)]
+    lab = world_label(y[cand]).long()
+    pos, neg = cand[lab == 1], cand[lab == 0]
+    k = min(len(pos), len(neg), n_sets // 2)
+    idx = torch.cat([pos[:k], neg[:k]]); idx = idx[torch.randperm(len(idx), generator=g)]
+    return idx, world_label(y[idx]).long()
+
+
+def gen_sets_task(y, n, n_sets, seed, balanced, V, task_name, world_label):
+    if task_name == "hasrep":                             # original path -> reproduces validated runs
+        return gen_sets(y, n, n_sets, seed, balanced, V)
+    if balanced:
+        return make_sets_balanced_task(y, n, n_sets, seed, V, world_label)
+    g = torch.Generator().manual_seed(seed)
+    pool = torch.cat([(y == d).nonzero().flatten() for d in range(V)])
+    idx = pool[torch.randint(0, len(pool), (n_sets, n), generator=g)]
+    return idx, world_label(y[idx]).long()
+
+
+def rloo_loss(p, y, K, M=0, world_label=has_rep):
     w = sample_worlds(p, K)                               # [B,K,n]
-    r = (has_rep(w).long() == y[:, None]).float()         # reward: sampled label == true label
+    r = (world_label(w).long() == y[:, None]).float()     # reward: sampled label == true label
     b = (r.sum(1, keepdim=True) - r) / (K - 1)
     adv = (r - b).detach()
     if M == 0:                                            # vanilla RLOO
@@ -157,25 +213,25 @@ def _flatgrad(model):
     return torch.cat([g.grad.flatten() for g in model.parameters() if g.grad is not None])
 
 
-def exact_reward_grad(model, imgs, y):
+def exact_reward_grad(model, imgs, y, exact_p1=None):
     """Exact gradient of the SAME objective RLOO targets: E[r]=P(sampled label == y)."""
     model.zero_grad(set_to_none=True)
     p = probs(model, imgs)
-    pad = p_all_distinct(p)
-    P_correct = torch.where(y.bool(), 1 - pad, pad)       # P(has_rep(w)==y)
+    P1 = (1 - p_all_distinct(p)) if exact_p1 is None else exact_p1(p)   # P(label=1)
+    P_correct = torch.where(y.bool(), P1, 1 - P1)         # P(label(w)==y)
     (-P_correct.mean()).backward()                        # loss = -E[r]  (same sign as rloo_loss)
     g = _flatgrad(model); model.zero_grad(set_to_none=True); return g
 
 
-def grad_diag(model, imgs, y, K, M, T=12):
+def grad_diag(model, imgs, y, K, M, T=12, world_label=has_rep, exact_p1=None):
     """Return (grad_std, cos_mean, cos_draw): noise magnitude, estimator-direction alignment to
     the exact gradient, and mean per-draw alignment (SNR). Cosines in [-1,1], higher=better."""
-    gex = exact_reward_grad(model, imgs, y); gexn = gex / gex.norm().clamp_min(1e-12)
+    gex = exact_reward_grad(model, imgs, y, exact_p1); gexn = gex / gex.norm().clamp_min(1e-12)
     draws = []
     for _ in range(T):
         model.zero_grad(set_to_none=True)
         p = probs(model, imgs)
-        rloo_loss(p, y, K, M).backward()
+        rloo_loss(p, y, K, M, world_label).backward()
         draws.append(_flatgrad(model))
     model.zero_grad(set_to_none=True)
     D = torch.stack(draws)                                # [T,P]
@@ -196,21 +252,23 @@ def ece(conf, correct, n_bins=15):
 
 
 @torch.no_grad()
-def evaluate(model, x, y, n, balanced=False, V=NC, n_sets=10000, seed=999, bs=2048):
-    idx, lab = gen_sets(y, n, n_sets, seed, balanced, V)
+def evaluate(model, x, y, n, balanced=False, V=NC, n_sets=10000, seed=999, bs=2048,
+             task_name="hasrep", world_label=has_rep, exact_p1=None):
+    idx, lab = gen_sets_task(y, n, n_sets, seed, balanced, V, task_name, world_label)
     P = []
     for i in range(0, n_sets, bs):
         p = probs(model, x[idx[i:i + bs]].to(DEV))
-        P.append((1 - p_all_distinct(p)).cpu())
+        P1 = (1 - p_all_distinct(p)) if exact_p1 is None else exact_p1(p)
+        P.append(P1.cpu())
     P = torch.cat(P); conf = torch.where(P > 0.5, P, 1 - P); corr = (P > 0.5).long() == lab
     return dict(label_acc=float(corr.float().mean()), label_ece=ece(conf, corr),
                 rep_rate=float(lab.float().mean())), P.numpy(), lab.numpy()
 
 
 def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0, anneal=False,
-          V=NC, n_sets=30000, lr=1e-3, bs=128):
+          V=NC, n_sets=30000, lr=1e-3, bs=128, task_name="hasrep", world_label=has_rep, exact_p1=None):
     set_seed(seed); model = CNN(V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
-    idx, lab = gen_sets(y, n, n_sets, seed, balanced, V)
+    idx, lab = gen_sets_task(y, n, n_sets, seed, balanced, V, task_name, world_label)
     logf = os.path.join(logdir, f"{method}_seed{seed}.log"); open(logf, "w").close()
     for ep in range(epochs):
         cur_beta = beta * (1 - ep / max(epochs - 1, 1)) if anneal else beta   # linear decay to 0
@@ -219,10 +277,11 @@ def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0,
             b = perm[i:i + bs]; imgs = x[idx[b]].to(DEV); yb = lab[b].to(DEV)
             p = probs(model, imgs)
             if method == "exact":
-                Prep = (1 - p_all_distinct(p)).clamp(1e-6, 1 - 1e-6)
+                P1 = (1 - p_all_distinct(p)) if exact_p1 is None else exact_p1(p)
+                Prep = P1.clamp(1e-6, 1 - 1e-6)
                 loss = F.binary_cross_entropy(Prep, yb.float())
             else:
-                loss = rloo_loss(p, yb, K, M if method == "rloo_orbit" else 0)
+                loss = rloo_loss(p, yb, K, M if method == "rloo_orbit" else 0, world_label)
                 if cur_beta > 0:                              # entropy bonus: fight policy collapse
                     H = -(p.clamp_min(1e-9).log() * p).sum(-1).mean()
                     loss = loss - cur_beta * H
@@ -232,7 +291,8 @@ def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0,
         if method != "exact":
             fb = perm[:bs]
             gsd, cos_mean, cos_draw = grad_diag(model, x[idx[fb]].to(DEV), lab[fb].to(DEV),
-                                                K, M if method == "rloo_orbit" else 0)
+                                                K, M if method == "rloo_orbit" else 0,
+                                                world_label=world_label, exact_p1=exact_p1)
         with open(logf, "a") as f:
             f.write(f"epoch {ep}\tloss {tot / nb:.5f}\tgrad_std {gsd:.4e}\t"
                     f"cos_mean {cos_mean:.4f}\tcos_draw {cos_draw:.4f}\ttime_s {time.time() - t0:.1f}\n")
@@ -249,9 +309,12 @@ def main():
     ap.add_argument("--beta", type=float, default=0.0, help="entropy bonus weight (anti-collapse)")
     ap.add_argument("--anneal", action="store_true", help="linearly decay beta to 0 over epochs")
     ap.add_argument("--methods", default="exact,rloo,rloo_orbit", help="comma list of estimators to run")
+    ap.add_argument("--task", default="hasrep", choices=list(TASKS), help="reward task (S_V-invariant)")
     ap.add_argument("--outdir", default="runs_orbit")
     args = ap.parse_args()
-    tag = f"n{args.n}_K{args.K}_M{args.M}" + (f"_V{args.V}" if args.V != NC else "") + \
+    world_label, exact_p1 = TASKS[args.task]
+    tag = (f"{args.task}_" if args.task != "hasrep" else "") + \
+          f"n{args.n}_K{args.K}_M{args.M}" + (f"_V{args.V}" if args.V != NC else "") + \
           ("_bal" if args.balanced else "") + \
           (f"_b{args.beta:g}" + ("anneal" if args.anneal else "") if args.beta > 0 else "")
     outdir = os.path.join(args.outdir, tag); logdir = os.path.join(outdir, "logs")
@@ -265,8 +328,9 @@ def main():
         for m in methods:
             model = train(m, xtr, ytr, args.n, args.epochs, s, args.K, args.M, logdir,
                           balanced=args.balanced, beta=args.beta, anneal=args.anneal, V=args.V,
-                          n_sets=args.n_sets)
-            r, P, lab = evaluate(model, xte, yte, args.n, balanced=args.balanced, V=args.V)
+                          n_sets=args.n_sets, task_name=args.task, world_label=world_label, exact_p1=exact_p1)
+            r, P, lab = evaluate(model, xte, yte, args.n, balanced=args.balanced, V=args.V,
+                                 task_name=args.task, world_label=world_label, exact_p1=exact_p1)
             np.savez_compressed(os.path.join(preddir, f"{m}_seed{s}.npz"), p_hasrep=P, label=lab)
             summ[m].append(r)
     print(f"\n=== has-a-repeat n={args.n} beta={args.beta} | acc[0,1] up, ECE[0,1] down "
