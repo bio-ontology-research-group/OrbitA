@@ -191,39 +191,47 @@ def gen_sets_task(y, n, n_sets, seed, balanced, V, task_name, world_label):
     return idx, world_label(y[idx]).long()
 
 
+def _score(p, w, M):
+    """Vanilla (M=0) log-prob score or orbit-averaged (M>0) Rao-Blackwell score. Returns [B,K]."""
+    if M == 0:
+        return world_logq(p, w)
+    dev = w.device; V = p.shape[-1]
+    perms = torch.stack([torch.randperm(V, device=dev) for _ in range(M)])  # [M,V]
+    perms[0] = torch.arange(V, device=dev)                # anchor identity
+    wr = perms[:, w].permute(1, 2, 0, 3).contiguous()     # [B,K,M,n]
+    logq_r = world_logq_multi(p, wr)                      # [B,K,M]
+    wts = torch.softmax(logq_r.detach(), dim=-1)          # q-weighted orbit posterior
+    return (wts * logq_r).sum(-1)                         # [B,K] Rao-Blackwell score
+
+
 def rloo_loss(p, y, K, M=0, world_label=has_rep):
+    """NLL objective -log p(y|x) with the RLOO gradient in control-variate form (cf. official
+    catlog network.py: value = sample-mean reward, gradient flows through the RLOO estimator).
+    M=0 vanilla score, M>0 orbit-averaged score."""
     w = sample_worlds(p, K)                               # [B,K,n]
-    r = (world_label(w).long() == y[:, None]).float()     # reward: sampled label == true label
-    b = (r.sum(1, keepdim=True) - r) / (K - 1)
-    adv = (r - b).detach()
-    if M == 0:                                            # vanilla RLOO
-        score = world_logq(p, w)                          # [B,K]
-    else:                                                 # group-averaged (orbit) RLOO over S_V
-        dev = w.device; V = p.shape[-1]
-        perms = torch.stack([torch.randperm(V, device=dev) for _ in range(M)])  # [M,V]
-        perms[0] = torch.arange(V, device=dev)            # anchor identity
-        wr = perms[:, w].permute(1, 2, 0, 3).contiguous()  # [B,K,M,n]
-        logq_r = world_logq_multi(p, wr)                  # [B,K,M]
-        wts = torch.softmax(logq_r.detach(), dim=-1)      # q-weighted orbit posterior
-        score = (wts * logq_r).sum(-1)                    # [B,K] Rao-Blackwell score
-    return -(adv * score).mean()
+    f = (world_label(w).long() == y[:, None]).float()     # [B,K] reward per sample
+    f_mean = f.mean(1)                                    # [B]  = P(label==y) estimate
+    score = _score(p, w, M)                               # [B,K]
+    rloo = (score * (f - f_mean.unsqueeze(1)).detach()).sum(1) / (K - 1)   # [B]
+    prob = (f_mean - rloo).detach() + rloo                # value f_mean, gradient through rloo
+    return -(prob.clamp_min(1e-8)).log().mean()
 
 
 def indecater_loss(p, y, K, world_label=has_rep):
-    """IndeCateR baseline: sum each concept over ALL its categories exactly, sample the rest (a
-    lower-variance score estimator). Gradient of E[r] for dim i is
-    E_{w_{-i}}[ sum_v grad p_i(v) r(v, w_{-i}) ]; with a per-sample baseline over categories."""
+    """Faithful IndeCateR (De Smet et al. 2023; catlog network.py::indecater_grads): sum each concept
+    over ALL its categories exactly, sample the rest, NLL objective via -log of the Rao-Blackwell
+    expression (its value overcounts by n, its gradient is the exact CatLog-derivative gradient)."""
     B, n, V = p.shape
     w = sample_worlds(p, K)                               # [B,K,n]
     dev = w.device
-    total = p.new_zeros(B)
+    icr = p.new_zeros(B)
     for i in range(n):
         wi = w.unsqueeze(2).repeat(1, 1, V, 1)            # [B,K,V,n]
         wi[:, :, :, i] = torch.arange(V, device=dev).view(1, 1, V)
         r = (world_label(wi).long() == y[:, None, None]).float()      # [B,K,V]
-        adv = (r - r.mean(2, keepdim=True)).detach()      # baseline over categories (unbiased)
-        total = total - (p[:, i, :].unsqueeze(1) * adv).sum(2).mean(1)  # [B]
-    return total.mean()
+        var_loss = r.mean(1)                              # [B,V]  mean over samples
+        icr = icr + (var_loss.detach() * p[:, i, :]).sum(1)           # [B] sum over categories, over dims
+    return -(icr.clamp_min(1e-8)).log().mean()
 
 
 def _flatgrad(model):
@@ -231,12 +239,13 @@ def _flatgrad(model):
 
 
 def exact_reward_grad(model, imgs, y, exact_p1=None):
-    """Exact gradient of the SAME objective RLOO targets: E[r]=P(sampled label == y)."""
+    """Exact NLL gradient -grad log p(y|x): the same objective the (NLL) samplers target, so the
+    cosine diagnostic compares like with like."""
     model.zero_grad(set_to_none=True)
     p = probs(model, imgs)
     P1 = (1 - p_all_distinct(p)) if exact_p1 is None else exact_p1(p)   # P(label=1)
-    P_correct = torch.where(y.bool(), P1, 1 - P1)         # P(label(w)==y)
-    (-P_correct.mean()).backward()                        # loss = -E[r]  (same sign as rloo_loss)
+    Pc = torch.where(y.bool(), P1, 1 - P1).clamp(1e-6, 1 - 1e-6)        # P(label==y)
+    (-(Pc.log()).mean()).backward()                       # NLL
     g = _flatgrad(model); model.zero_grad(set_to_none=True); return g
 
 
