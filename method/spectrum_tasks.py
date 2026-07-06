@@ -182,13 +182,19 @@ def eval_acc(model, x, idx, lab, exact_p1, bs=256):
     return correct / tot
 
 
-def train_one(x, yt, idx, lab, tidx, tlab, world_label, exact_p1, V, K, M, epochs, bs, lr):
+def train_one(x, yt, idx, lab, tidx, tlab, world_label, exact_p1, V, K, M, epochs, bs, lr,
+              beta=0.0, anneal=False):
     model = CNN(V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
     for ep in range(epochs):
+        be = beta * (1 - ep / epochs) if anneal else beta
         model.train(); perm = torch.randperm(len(idx))
         for i in range(0, len(idx), bs):
             b = perm[i:i + bs]
-            loss = rloo_loss(probs(model, x[idx[b]].to(DEV)), lab[b].to(DEV), world_label, K, M)
+            p = probs(model, x[idx[b]].to(DEV))
+            loss = rloo_loss(p, lab[b].to(DEV), world_label, K, M)
+            if beta > 0:                                 # entropy stabilizer: keep concept dist from
+                H = -(p * p.clamp_min(1e-9).log()).sum(-1).mean()  # collapsing before it can commit clean
+                loss = loss - be * H
             opt.zero_grad(); loss.backward(); opt.step()
     return eval_acc(model, x, tidx, tlab, exact_p1)
 
@@ -203,6 +209,7 @@ def main():
     ap.add_argument("--n_sets", type=int, default=20000)
     ap.add_argument("--bs", type=int, default=128); ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--thr", type=float, default=0.9)
+    ap.add_argument("--beta", type=float, default=0.0); ap.add_argument("--anneal", action="store_true")
     args = ap.parse_args()
     world_label, exact_p1 = get_task(args.task, args.n, args.V)
     x, yt = load(True)
@@ -220,7 +227,7 @@ def main():
                 idx = make_idx_balanced(yt, args.V, args.n, args.n_sets, seed, world_label)
                 lab = world_label(yt[idx]).long()
                 acc = train_one(x, yt, idx, lab, tidx, tlab, world_label, exact_p1,
-                                args.V, args.K, M, args.epochs, args.bs, args.lr)
+                                args.V, args.K, M, args.epochs, args.bs, args.lr, args.beta, args.anneal)
                 accs.append(acc); print(f"  {name} seed{seed} acc {acc:.3f}", flush=True)
             esc = sum(a > args.thr for a in accs) / len(accs)
             print(f"== {name}: escape {esc*100:.0f}%  mean_acc {np.mean(accs):.3f} ==", flush=True)
