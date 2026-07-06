@@ -339,13 +339,15 @@ def main():
     ap.add_argument("--anneal", action="store_true", help="linearly decay beta to 0 over epochs")
     ap.add_argument("--methods", default="exact,rloo,rloo_orbit", help="comma list of estimators to run")
     ap.add_argument("--task", default="hasrep", choices=list(TASKS), help="reward task (S_V-invariant)")
+    ap.add_argument("--lr", type=float, default=1e-3, help="learning rate (tune per method for fairness)")
     ap.add_argument("--outdir", default="runs_orbit")
     args = ap.parse_args()
     world_label, exact_p1 = TASKS[args.task]
     tag = (f"{args.task}_" if args.task != "hasrep" else "") + \
           f"n{args.n}_K{args.K}_M{args.M}" + (f"_V{args.V}" if args.V != NC else "") + \
           ("_bal" if args.balanced else "") + \
-          (f"_b{args.beta:g}" + ("anneal" if args.anneal else "") if args.beta > 0 else "")
+          (f"_b{args.beta:g}" + ("anneal" if args.anneal else "") if args.beta > 0 else "") + \
+          (f"_lr{args.lr:g}" if args.lr != 1e-3 else "")
     outdir = os.path.join(args.outdir, tag); logdir = os.path.join(outdir, "logs")
     preddir = os.path.join(outdir, "preds"); os.makedirs(logdir, exist_ok=True); os.makedirs(preddir, exist_ok=True)
     print(f"device={DEV} n={args.n} K={args.K} M={args.M} seeds={args.seeds} out={outdir}")
@@ -357,7 +359,7 @@ def main():
         for m in methods:
             model = train(m, xtr, ytr, args.n, args.epochs, s, args.K, args.M, logdir,
                           balanced=args.balanced, beta=args.beta, anneal=args.anneal, V=args.V,
-                          n_sets=args.n_sets, task_name=args.task, world_label=world_label, exact_p1=exact_p1)
+                          n_sets=args.n_sets, lr=args.lr, task_name=args.task, world_label=world_label, exact_p1=exact_p1)
             r, P, lab = evaluate(model, xte, yte, args.n, balanced=args.balanced, V=args.V,
                                  task_name=args.task, world_label=world_label, exact_p1=exact_p1)
             np.savez_compressed(os.path.join(preddir, f"{m}_seed{s}.npz"), p_hasrep=P, label=lab)
