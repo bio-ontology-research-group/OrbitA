@@ -159,8 +159,14 @@ Validated harness (n=4, 10 seeds, 6 ep, K64 M16, beta0.01 anneal, balanced; esca
 
 Orbit clearly helps ge3distinct, MORE at higher V (tracks the cosine drop). ge3distinct harder than
 has-a-repeat (orbit 80% vs 100% at V=10; vanilla more misdirected 40% vs 60%) — as complexity predicts.
-Necessity (entropy ON for all): vanilla+entropy DEGRADES with |G| (60% @V=10), orbit+entropy reliable
-(100%). Entropy ablation (beta=0) running to test whether entropy is itself needed.
+Necessity 2x2 ablation (has-a-repeat V=10, 10 seeds, escape=label_acc>0.7):
+|            | vanilla | orbit |
+| beta=0     | 0%      | 40%   |
+| beta=0.01  | 60%     | 100%  |
+Neither alone suffices: entropy-only 60% (unreliable), orbit-only 40%, BOTH 100%, neither 0%. Same shape
+on ge3distinct V=8 (50/70/70/100). So the entropy stabilizer is necessary but NOT sufficient; orbit-
+averaging is the ingredient that turns partial into reliable escape. Data: runs_orbit/{,ge3distinct_}
+n4_K64_M16[_V8]_bal[_b0.01anneal] on workstation. -> paper Method section (sec:method).
 
 ## Open question for FZ
 Adapter direction: (a) bring MNISTLogic data INTO our `groupavg_rloo.py` harness (keeps our clean
