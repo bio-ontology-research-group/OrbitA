@@ -40,16 +40,18 @@ version via **doi2bib** (resolving DOI); DBLP/proceedings if no DOI; arXiv only 
 reference can't be resolved, hand it to Fernando — never invent a citation.**
 
 ## Running on ibex (Slurm) — read before submitting
-- **Env PERSISTS in home, not in `/ibex`.** `/ibex/user/zhapacfp/` scratch is purged periodically, so the
-  repo clone and any `.venv` there disappear. Do NOT install torch into `/ibex`. Reuse a **persistent home
-  conda env** with GPU torch: `~/miniforge3/envs/dgltn/bin/python` (torch 2.5.1+cu124, numpy) — or
-  `mowldev39`, `gda`, `inductive_gda`, `transel`, `dgltn`, `multihopgda`, all have torch. List with
-  `ls ~/miniforge3/envs/`.
+- **Use `uv` + a dedicated env, from `requirements.txt`.** Create the env ONCE in **home** (persists;
+  `/ibex/user/zhapacfp/` scratch is purged periodically, taking any `.venv` there with it):
+  `uv venv ~/hott-nesy-venv --python 3.10 && uv pip install --python ~/hott-nesy-venv/bin/python -r
+  /ibex/user/zhapacfp/hott-nesy-learning/requirements.txt`. Point Slurm scripts at
+  `~/hott-nesy-venv/bin/python`. Do NOT borrow another project's conda env (e.g. `~/miniforge3/envs/dgltn`
+  belongs to a different project — used once as a stopgap, not the policy) and do NOT install into `/ibex`.
+- **Reproducibility:** keep deps in `requirements.txt` (repo root); recreate the env from it, do not
+  hand-install ad hoc.
 - **Repo:** `git clone https://github.com/ferzcam/hott-nesy-learning.git` into `/ibex/user/zhapacfp/`
-  (re-clone if scratch was purged); `git pull` to sync, push from the laptop first.
+  (re-clone if scratch was purged); push from the laptop first, then `git pull` on ibex to sync.
 - **`/tmp` is node-local** on ibex — a log written to `/tmp` on one login/compute node is invisible from
-  another. Write logs to shared `/ibex/...` paths (or the repo's `runs_*/`), never `/tmp`, for anything
-  you need to read back.
+  another. Write logs to shared `/ibex/...` paths (or the repo's `runs_*/`), never `/tmp`.
 - **Fan out with Slurm arrays.** One cell per array task: `sbatch method/scale_grid.slurm` (K x V x noise
   x method). Synthetic experiments (`scale_synth.py`) have no data dependency, so they are ideal for
   arrays. Check with `squeue -u zhapacfp`; task stdout in `method/slurm_logs/%A_%a.out`.

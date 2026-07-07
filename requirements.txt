@@ -1,0 +1,5 @@
+# hott-nesy-learning python deps (install with: uv pip install -r requirements.txt)
+# torch 2.5.x + numpy<2 (numpy 2 breaks older torch); torchvision only needed for the MNIST tasks.
+torch>=2.5,<2.6
+torchvision>=0.20,<0.21
+numpy>=1.26,<2
