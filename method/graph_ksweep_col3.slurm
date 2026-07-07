@@ -2,7 +2,7 @@
 #SBATCH --job-name=graphC3
 #SBATCH --array=0-95
 #SBATCH --gres=gpu:1
-#SBATCH --time=05:00:00
+#SBATCH --time=03:00:00
 #SBATCH --mem=16G
 #SBATCH --cpus-per-task=4
 #SBATCH --output=slurm_logs/%A_%a.out

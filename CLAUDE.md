@@ -52,6 +52,9 @@ reference can't be resolved, hand it to Fernando — never invent a citation.**
   (re-clone if scratch was purged); push from the laptop first, then `git pull` on ibex to sync.
 - **`/tmp` is node-local** on ibex — a log written to `/tmp` on one login/compute node is invisible from
   another. Write logs to shared `/ibex/...` paths (or the repo's `runs_*/`), never `/tmp`.
+- **Cap `--time` at 3h whenever possible.** Short jobs get scheduled faster (Slurm backfill), so prefer
+  `#SBATCH --time=03:00:00` or less; split longer sweeps into shorter per-task array jobs rather than one
+  long allocation. Don't request 4–5h if 3h fits.
 - **Fan out with Slurm arrays.** One cell per array task: `sbatch method/scale_grid.slurm` (K x V x noise
   x method). Synthetic experiments (`scale_synth.py`) have no data dependency, so they are ideal for
   arrays. Check with `squeue -u zhapacfp`; task stdout in `method/slurm_logs/%A_%a.out`.
