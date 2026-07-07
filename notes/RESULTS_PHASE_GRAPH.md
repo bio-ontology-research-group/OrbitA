@@ -59,6 +59,23 @@ hopeless at every budget (3/8 at K=64), so the claim is "far more efficient," no
 Median epochs ran ~120-140 (patience plateau) -> non-converging seeds are genuinely stuck (collapse
 traps), not slow.
 
+## 5b. Graph 3-COLORABILITY (same setup; phi = is_3colorable, NP-hard per-world SOLVE; S_6 vertex relabel)
+K-sweep, 8 seeds, early-stop, test @ best-val / #converged(>0.7)-of-8:
+
+| method | K=8 | K=16 | K=32 | K=64 |
+|--------|-----|------|------|------|
+| orbit     | 0.74 (4/8) | 0.74 (4/8) | 0.91 (7/8) | 0.91 (7/8) |
+| rloo      | 0.50 (0/8) | 0.56 (1/8) | 0.57 (1/8) | 0.68 (3/8) |
+| indecater | 0.50 (0/8) | 0.57 (1/8) | 0.80 (5/8) | 0.92 (7/8) |
+
+**Small K (8,16): orbit uniquely works** (4/8 vs both baselines 0-1/8) -- the sample-efficiency regime.
+**Large K (32,64): IndeCateR CATCHES UP** (5/8, 7/8 ~ orbit's 7/8); vanilla RLOO trails throughout (1-3/8).
+This is theoretically sensible: IndeCateR is *itself* a Rao-Blackwellization, so with enough samples it
+also reduces variance. **Honest framing: orbit is the most SAMPLE-EFFICIENT estimator -- the only one
+that works at small budgets; at large budgets the other RB method (IndeCateR) matches it, RLOO lags.**
+NOTE: at V=6 the NP-hard solve is cheap in wall-clock (729 colorings enumerated); the expensive-phi-in-
+wall-clock argument still needs a phi-cost-vs-V measurement or larger V (EMNIST).
+
 ## 6. Entropy stabilizer on graph-connectivity (K=8, beta sweep, 8 seeds)
 orbit beta=0 -> 2/8 ; beta=0.02 -> 3/8 ; beta=0.1 -> 0/8. rloo/indecater 0/8 regardless.
 Entropy gives at most a marginal, within-noise help and TOO MUCH (0.1) kills learning. **Prop 4 does not
