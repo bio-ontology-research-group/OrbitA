@@ -204,23 +204,27 @@ def _score(p, w, M):
     return (wts * logq_r).sum(-1)                         # [B,K] Rao-Blackwell score
 
 
-def rloo_loss(p, y, K, M=0, world_label=has_rep):
-    """NLL objective -log p(y|x) with the RLOO gradient in control-variate form (cf. official
-    catlog network.py: value = sample-mean reward, gradient flows through the RLOO estimator).
-    M=0 vanilla score, M>0 orbit-averaged score."""
+def rloo_loss(p, y, K, M=0, world_label=has_rep, loss_type="nll"):
+    """RLOO gradient (M=0 vanilla score, M>0 orbit-averaged score). loss_type:
+    'nll'    -> -log p(y|x) via the control-variate form (cf. catlog network.py); default.
+    'linear' -> the plain -E[r] surrogate -(advantage * score) (no 1/f_mean control-variate)."""
     w = sample_worlds(p, K)                               # [B,K,n]
     f = (world_label(w).long() == y[:, None]).float()     # [B,K] reward per sample
     f_mean = f.mean(1)                                    # [B]  = P(label==y) estimate
     score = _score(p, w, M)                               # [B,K]
+    if loss_type == "linear":
+        b = (f.sum(1, keepdim=True) - f) / (K - 1)        # leave-one-out baseline
+        adv = (f - b).detach()
+        return -(adv * score).mean()
     rloo = (score * (f - f_mean.unsqueeze(1)).detach()).sum(1) / (K - 1)   # [B]
     prob = (f_mean - rloo).detach() + rloo                # value f_mean, gradient through rloo
     return -(prob.clamp_min(1e-8)).log().mean()
 
 
-def indecater_loss(p, y, K, world_label=has_rep):
+def indecater_loss(p, y, K, world_label=has_rep, loss_type="nll"):
     """Faithful IndeCateR (De Smet et al. 2023; catlog network.py::indecater_grads): sum each concept
-    over ALL its categories exactly, sample the rest, NLL objective via -log of the Rao-Blackwell
-    expression (its value overcounts by n, its gradient is the exact CatLog-derivative gradient)."""
+    over ALL its categories exactly, sample the rest. loss_type 'nll' -> -log of the Rao-Blackwell
+    expression (catlog default); 'linear' -> -E[r] surrogate (the expression itself, no -log)."""
     B, n, V = p.shape
     w = sample_worlds(p, K)                               # [B,K,n]
     dev = w.device
@@ -231,6 +235,8 @@ def indecater_loss(p, y, K, world_label=has_rep):
         r = (world_label(wi).long() == y[:, None, None]).float()      # [B,K,V]
         var_loss = r.mean(1)                              # [B,V]  mean over samples
         icr = icr + (var_loss.detach() * p[:, i, :]).sum(1)           # [B] sum over categories, over dims
+    if loss_type == "linear":
+        return -icr.mean()
     return -(icr.clamp_min(1e-8)).log().mean()
 
 
@@ -293,7 +299,7 @@ def evaluate(model, x, y, n, balanced=False, V=NC, n_sets=10000, seed=999, bs=20
 
 def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0, anneal=False,
           V=NC, n_sets=30000, lr=1e-3, bs=128, task_name="hasrep", world_label=has_rep, exact_p1=None,
-          xte=None, yte=None, eval_every=0):
+          xte=None, yte=None, eval_every=0, loss_type="nll"):
     set_seed(seed); model = CNN(V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
     idx, lab = gen_sets_task(y, n, n_sets, seed, balanced, V, task_name, world_label)
     logf = os.path.join(logdir, f"{method}_seed{seed}.log"); open(logf, "w").close()
@@ -309,9 +315,9 @@ def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0,
                 loss = F.binary_cross_entropy(Prep, yb.float())
             else:
                 if method == "indecater":
-                    loss = indecater_loss(p, yb, K, world_label)
+                    loss = indecater_loss(p, yb, K, world_label, loss_type)
                 else:
-                    loss = rloo_loss(p, yb, K, M if method == "rloo_orbit" else 0, world_label)
+                    loss = rloo_loss(p, yb, K, M if method == "rloo_orbit" else 0, world_label, loss_type)
                 if cur_beta > 0:                              # entropy bonus: fight policy collapse
                     H = -(p.clamp_min(1e-9).log() * p).sum(-1).mean()
                     loss = loss - cur_beta * H
@@ -349,6 +355,7 @@ def main():
     ap.add_argument("--methods", default="exact,rloo,rloo_orbit", help="comma list of estimators to run")
     ap.add_argument("--task", default="hasrep", choices=list(TASKS), help="reward task (S_V-invariant)")
     ap.add_argument("--lr", type=float, default=1e-3, help="learning rate (tune per method for fairness)")
+    ap.add_argument("--loss", default="nll", choices=["nll","linear"], help="objective for samplers")
     ap.add_argument("--eval_every", type=int, default=5, help="held-out eval every N epochs (learning curve; default-on so every run logs its training evolution)")
     ap.add_argument("--outdir", default="runs_orbit")
     args = ap.parse_args()
@@ -357,7 +364,7 @@ def main():
           f"n{args.n}_K{args.K}_M{args.M}" + (f"_V{args.V}" if args.V != NC else "") + \
           ("_bal" if args.balanced else "") + \
           (f"_b{args.beta:g}" + ("anneal" if args.anneal else "") if args.beta > 0 else "") + \
-          (f"_lr{args.lr:g}" if args.lr != 1e-3 else "")
+          (f"_lr{args.lr:g}" if args.lr != 1e-3 else "") + (f"_{args.loss}" if args.loss != "nll" else "")
     outdir = os.path.join(args.outdir, tag); logdir = os.path.join(outdir, "logs")
     preddir = os.path.join(outdir, "preds"); os.makedirs(logdir, exist_ok=True); os.makedirs(preddir, exist_ok=True)
     print(f"device={DEV} n={args.n} K={args.K} M={args.M} seeds={args.seeds} out={outdir}")
@@ -370,7 +377,7 @@ def main():
             model = train(m, xtr, ytr, args.n, args.epochs, s, args.K, args.M, logdir,
                           balanced=args.balanced, beta=args.beta, anneal=args.anneal, V=args.V,
                           n_sets=args.n_sets, lr=args.lr, task_name=args.task, world_label=world_label, exact_p1=exact_p1,
-                          xte=xte, yte=yte, eval_every=args.eval_every)
+                          xte=xte, yte=yte, eval_every=args.eval_every, loss_type=args.loss)
             r, P, lab = evaluate(model, xte, yte, args.n, balanced=args.balanced, V=args.V,
                                  task_name=args.task, world_label=world_label, exact_p1=exact_p1)
             np.savez_compressed(os.path.join(preddir, f"{m}_seed{s}.npz"), p_hasrep=P, label=lab)

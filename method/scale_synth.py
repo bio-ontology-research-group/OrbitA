@@ -59,13 +59,13 @@ def eval_acc(model, feats, lab, bs=1024):
     model.train(); return correct / len(feats)
 
 
-def loss_for(method, p, yb, K, M):
+def loss_for(method, p, yb, K, M, loss_type="nll"):
     if method == "indecater":
-        return indecater_loss(p, yb, K, has_rep)
-    return rloo_loss(p, yb, K, M if method == "orbit" else 0, has_rep)   # rloo (M=0) or orbit (M>0)
+        return indecater_loss(p, yb, K, has_rep, loss_type)
+    return rloo_loss(p, yb, K, M if method == "orbit" else 0, has_rep, loss_type)
 
 
-def run(method, V, n, dim, noise, K, M, epochs, seed, n_sets, bs, lr, logdir):
+def run(method, V, n, dim, noise, K, M, epochs, seed, n_sets, bs, lr, logdir, loss_type="nll"):
     set_seed(seed)
     g = torch.Generator().manual_seed(1234)
     E = torch.randn(V, dim, generator=g)                                 # fixed per-value embedding
@@ -79,7 +79,7 @@ def run(method, V, n, dim, noise, K, M, epochs, seed, n_sets, bs, lr, logdir):
         for i in range(0, n_sets, bs):
             b = perm[i:i + bs]; p = model(xtr[b].to(DEV)); yb = ytr[b].to(DEV)
             torch.cuda.synchronize() if DEV == "cuda" else None; t0 = time.time()
-            loss = loss_for(method, p, yb, K, M)
+            loss = loss_for(method, p, yb, K, M, loss_type)
             opt.zero_grad(); loss.backward(); opt.step()
             torch.cuda.synchronize() if DEV == "cuda" else None; step_times.append(time.time() - t0)
         acc = eval_acc(model, xte, yte); best = max(best, acc)
@@ -98,15 +98,16 @@ def main():
     ap.add_argument("--n_sets", type=int, default=20000); ap.add_argument("--bs", type=int, default=128)
     ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--outdir", default="runs_scale")
     ap.add_argument("--seed", type=int, default=-1, help="run a single seed (for Slurm arrays); -1 = loop --seeds")
+    ap.add_argument("--loss", default="nll", choices=["nll","linear"])
     args = ap.parse_args()
-    logdir = os.path.join(args.outdir, f"n{args.n}_dim{args.dim}_noise{args.noise:g}")
+    logdir = os.path.join(args.outdir, f"n{args.n}_dim{args.dim}_noise{args.noise:g}" + ("" if args.loss=="nll" else "_"+args.loss))
     os.makedirs(logdir, exist_ok=True)
     print(f"SCALE method={args.method} V={args.V} n={args.n} dim={args.dim} device={DEV}")
     accs, times = [], []
     seeds = [args.seed] if args.seed >= 0 else list(range(args.seeds))
     for s in seeds:
         acc, ms = run(args.method, args.V, args.n, args.dim, args.noise, args.K, args.M,
-                      args.epochs, s, args.n_sets, args.bs, args.lr, logdir)
+                      args.epochs, s, args.n_sets, args.bs, args.lr, logdir, args.loss)
         accs.append(acc); times.append(ms); print(f"  seed{s} best_acc {acc:.3f} step_ms {ms:.1f}", flush=True)
     print(f"== {args.method} V={args.V}: best_acc {np.mean(accs):.3f}+-{np.std(accs):.3f}  step_ms {np.median(times):.1f} ==")
 
