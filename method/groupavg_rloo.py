@@ -299,7 +299,7 @@ def evaluate(model, x, y, n, balanced=False, V=NC, n_sets=10000, seed=999, bs=20
 
 def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0, anneal=False,
           V=NC, n_sets=30000, lr=1e-3, bs=128, task_name="hasrep", world_label=has_rep, exact_p1=None,
-          xte=None, yte=None, eval_every=0, loss_type="nll"):
+          xte=None, yte=None, eval_every=0, loss_type="nll", xval=None, yval=None):
     set_seed(seed); model = CNN(V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
     idx, lab = gen_sets_task(y, n, n_sets, seed, balanced, V, task_name, world_label)
     logf = os.path.join(logdir, f"{method}_seed{seed}.log"); open(logf, "w").close()
@@ -329,16 +329,20 @@ def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0,
             gsd, cos_mean, cos_draw = grad_diag(model, x[idx[fb]].to(DEV), lab[fb].to(DEV),
                                                 K, M if method == "rloo_orbit" else 0,
                                                 world_label=world_label, exact_p1=exact_p1)
-        ev_acc = None                                    # learning curve: periodic held-out eval
+        v_acc = t_acc = None                             # proper protocol: select on val, report test
         if eval_every and xte is not None and ((ep + 1) % eval_every == 0 or ep == epochs - 1):
             model.eval()
-            r_ev, _, _ = evaluate(model, xte, yte, n, balanced=balanced, V=V,
-                                  task_name=task_name, world_label=world_label, exact_p1=exact_p1)
-            model.train(); ev_acc = r_ev["label_acc"]
+            if xval is not None:
+                rv, _, _ = evaluate(model, xval, yval, n, balanced=balanced, V=V,
+                                    task_name=task_name, world_label=world_label, exact_p1=exact_p1)
+                v_acc = rv["label_acc"]
+            rt, _, _ = evaluate(model, xte, yte, n, balanced=balanced, V=V,
+                                task_name=task_name, world_label=world_label, exact_p1=exact_p1)
+            t_acc = rt["label_acc"]; model.train()
         with open(logf, "a") as f:
-            f.write(f"epoch {ep}\tloss {tot / nb:.5f}\tgrad_std {gsd:.4e}\t"
-                    f"cos_mean {cos_mean:.4f}\tcos_draw {cos_draw:.4f}"
-                    + (f"\teval_acc {ev_acc:.4f}" if ev_acc is not None else "")
+            f.write(f"epoch {ep}\tloss {tot / nb:.5f}\tgrad_std {gsd:.4e}\tcos_mean {cos_mean:.4f}"
+                    + (f"\tval_acc {v_acc:.4f}" if v_acc is not None else "")
+                    + (f"\ttest_acc {t_acc:.4f}" if t_acc is not None else "")
                     + f"\ttime_s {time.time() - t0:.1f}\n")
     model.eval(); return model
 
@@ -370,6 +374,7 @@ def main():
     print(f"device={DEV} n={args.n} K={args.K} M={args.M} seeds={args.seeds} out={outdir}")
 
     xtr, ytr = load(True); xte, yte = load(False)
+    xval, yval = xtr[50000:], ytr[50000:]; xtr, ytr = xtr[:50000], ytr[:50000]   # held-out val pool
     methods = args.methods.split(",")
     summ = {m: [] for m in methods}
     for s in range(args.seeds):
@@ -377,7 +382,8 @@ def main():
             model = train(m, xtr, ytr, args.n, args.epochs, s, args.K, args.M, logdir,
                           balanced=args.balanced, beta=args.beta, anneal=args.anneal, V=args.V,
                           n_sets=args.n_sets, lr=args.lr, task_name=args.task, world_label=world_label, exact_p1=exact_p1,
-                          xte=xte, yte=yte, eval_every=args.eval_every, loss_type=args.loss)
+                          xte=xte, yte=yte, eval_every=args.eval_every, loss_type=args.loss,
+                          xval=xval, yval=yval)
             r, P, lab = evaluate(model, xte, yte, args.n, balanced=args.balanced, V=args.V,
                                  task_name=args.task, world_label=world_label, exact_p1=exact_p1)
             np.savez_compressed(os.path.join(preddir, f"{m}_seed{s}.npz"), p_hasrep=P, label=lab)

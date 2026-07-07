@@ -17,4 +17,4 @@ i=$SLURM_ARRAY_TASK_ID
 k=$(( i % 5 )); l=$(( i / 5 ))
 echo "cell: loss=${LOSSES[$l]} K=${Ks[$k]}"
 $PY groupavg_rloo.py --n 4 --V 10 --seeds 8 --methods rloo,indecater,rloo_orbit --beta 0 \
-   --epochs 25 --K ${Ks[$k]} --M 16 --balanced --task hasrep --lr 0.001 --eval_every 3 --loss ${LOSSES[$l]}
+   --epochs 25 --K ${Ks[$k]} --M 16 --balanced --task hasrep --lr 0.001 --eval_every 1 --loss ${LOSSES[$l]}
