@@ -37,6 +37,51 @@ def connected(w):                                        # w[...,2m] node-ids in
     return conn.reshape(lead)
 
 
+_COLORINGS = None
+def _colorings(dev):                                     # all 3^V colorings [3^V, V]
+    global _COLORINGS
+    if _COLORINGS is None:
+        import itertools
+        _COLORINGS = torch.tensor(list(itertools.product(range(3), repeat=V)))
+    return _COLORINGS.to(dev)
+
+
+def is_3colorable(w):                                    # w[...,2m] -> bool[...] (NP-hard property; exact via enum)
+    lead = w.shape[:-1]
+    e = w.reshape(-1, M_EDGES, 2); N = e.shape[0]
+    A = torch.zeros(N, V, V, device=w.device)
+    idx = torch.arange(N, device=w.device).unsqueeze(1)
+    A[idx, e[..., 0], e[..., 1]] = 1.0; A[idx, e[..., 1], e[..., 0]] = 1.0   # no self-loops added
+    C = _colorings(w.device)                             # [nc, V]
+    same = (C.unsqueeze(2) == C.unsqueeze(1)).float()    # [nc, V, V]
+    mono = torch.einsum('nij,cij->nc', A, same)          # [N, nc] monochromatic-edge count
+    return (mono == 0).any(1).reshape(lead)              # exists a proper 3-coloring
+
+
+def gen_color_sets(ypool, n_sets, seed):
+    """Balanced 3-colorable / non-3-colorable graphs; y=0 embeds a K4 (needs 4 colors). m>=6 required."""
+    rng = random.Random(seed)
+    by_digit = [(ypool == d).nonzero().flatten() for d in range(V)]
+    n = 2 * M_EDGES
+    idx = torch.zeros(n_sets, n, dtype=torch.long); lab = torch.zeros(n_sets, dtype=torch.long)
+    for j in range(n_sets):
+        if rng.random() < 0.5:                           # 3-COLORABLE: edges only between diff-colored nodes
+            col = [i % 3 for i in range(V)]; rng.shuffle(col)
+            cross = [(a, b) for a in range(V) for b in range(a + 1, V) if col[a] != col[b]]
+            edges = rng.sample(cross, M_EDGES); lab[j] = 1
+        else:                                            # NON-3-COLORABLE: embed a K4 + extra edges
+            q = rng.sample(range(V), 4)
+            edges = [(q[a], q[b]) for a in range(4) for b in range(a + 1, 4)]     # K4 = 6 edges
+            while len(edges) < M_EDGES:
+                a, b = rng.randrange(V), rng.randrange(V)
+                if a != b: edges.append((a, b))
+            lab[j] = 0
+        flat = [x for e in edges for x in e]
+        for c, d in enumerate(flat):
+            pool = by_digit[d]; idx[j, c] = pool[rng.randrange(len(pool))]
+    return idx, lab
+
+
 def gen_conn_sets(ypool, n_sets, seed):
     """Balanced connected/disconnected graphs; concepts are MNIST image indices for the endpoint digits."""
     rng = random.Random(seed)
@@ -65,21 +110,21 @@ def gen_conn_sets(ypool, n_sets, seed):
 
 
 @torch.no_grad()
-def eval_acc(model, imgs, idx, lab, bs=512):
+def eval_acc(model, imgs, idx, lab, reward_fn, bs=512):
     model.eval(); correct = 0
     for i in range(0, len(idx), bs):
         p = probs(model, imgs[idx[i:i + bs]].to(DEV))
-        pred = connected(p.argmax(-1)).long().cpu()
+        pred = reward_fn(p.argmax(-1)).long().cpu()
         correct += (pred == lab[i:i + bs]).sum().item()
     model.train(); return correct / len(idx)
 
 
 def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval, yval, logf, n_sets,
-        beta=0.0, patience=120):
+        beta=0.0, patience=120, reward_fn=connected, gen_fn=None):
     set_seed(seed)
-    tr_idx, tr_lab = gen_conn_sets(ytr, n_sets, seed)
-    va_idx, va_lab = gen_conn_sets(yval, 4000, seed + 777)
-    te_idx, te_lab = gen_conn_sets(yte, 4000, 424242)
+    tr_idx, tr_lab = gen_fn(ytr, n_sets, seed)
+    va_idx, va_lab = gen_fn(yval, 4000, seed + 777)
+    te_idx, te_lab = gen_fn(yte, 4000, 424242)
     model = CNN(V=V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
     open(logf, "w").close()
     best_val, since = -1.0, 0                             # early stopping: patience epochs w/o val improvement
@@ -88,13 +133,13 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
         for i in range(0, n_sets, bs):
             b = tr_idx[perm[i:i + bs]]; yb = tr_lab[perm[i:i + bs]].to(DEV)
             p = probs(model, xtr[b].to(DEV))
-            loss = indecater_loss(p, yb, K, connected, loss_type) if method == "indecater" \
-                else rloo_loss(p, yb, K, M if method == "orbit" else 0, connected, loss_type)
+            loss = indecater_loss(p, yb, K, reward_fn, loss_type) if method == "indecater" \
+                else rloo_loss(p, yb, K, M if method == "orbit" else 0, reward_fn, loss_type)
             if beta > 0:                                  # entropy stabilizer (Prop 4: removes collapse traps)
                 H = -(p * p.clamp_min(1e-12).log()).sum(-1).mean()
                 loss = loss - beta * H
             opt.zero_grad(); loss.backward(); opt.step()
-        va = eval_acc(model, xval, va_idx, va_lab); te = eval_acc(model, xte, te_idx, te_lab)
+        va = eval_acc(model, xval, va_idx, va_lab, reward_fn); te = eval_acc(model, xte, te_idx, te_lab, reward_fn)
         with open(logf, "a") as f:
             f.write(f"epoch {ep}\tloss {float(loss):.4f}\tval_acc {va:.4f}\ttest_acc {te:.4f}\n")
         since = 0 if va > best_val + 1e-4 else since + 1
@@ -116,16 +161,20 @@ def main():
     ap.add_argument("--loss", default="nll", choices=["nll", "linear"])
     ap.add_argument("--n_sets", type=int, default=8000); ap.add_argument("--outdir", default="runs_graph")
     ap.add_argument("--beta", type=float, default=0.0, help="entropy stabilizer coefficient")
+    ap.add_argument("--task", default="conn", choices=["conn", "col3"], help="conn=connectivity, col3=3-colorability")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
+    reward_fn = connected if args.task == "conn" else is_3colorable
+    gen_fn = gen_conn_sets if args.task == "conn" else gen_color_sets
     xtr, ytr = load(True); xte, yte = load(False)
     xval, yval = xtr[50000:], ytr[50000:]; xtr, ytr = xtr[:50000], ytr[:50000]
-    print(f"GRAPHCONN V={V} m={M_EDGES} method={args.method} K={args.K} loss={args.loss} device={DEV}")
+    print(f"GRAPH task={args.task} V={V} m={M_EDGES} method={args.method} K={args.K} loss={args.loss} device={DEV}")
     accs = []
     for s in ([args.seed] if args.seed >= 0 else range(args.seeds)):
-        logf = os.path.join(args.outdir, f"{args.method}_K{args.K}_{args.loss}_b{args.beta:g}_seed{s}.log")
+        logf = os.path.join(args.outdir, f"{args.task}_{args.method}_K{args.K}_{args.loss}_b{args.beta:g}_seed{s}.log")
         acc = run(args.method, args.K, args.M, args.epochs, s, args.lr, args.bs, args.loss,
-                  xtr, ytr, xte, yte, xval, yval, logf, args.n_sets, args.beta, args.patience)
+                  xtr, ytr, xte, yte, xval, yval, logf, args.n_sets, args.beta, args.patience,
+                  reward_fn=reward_fn, gen_fn=gen_fn)
         accs.append(acc); print(f"  seed{s} test@bestval {acc:.3f}", flush=True)
     print(f"== {args.method} K={args.K} loss={args.loss}: test {np.mean(accs):.3f}+-{np.std(accs):.3f} ==")
 
