@@ -1,0 +1,123 @@
+"""
+Graph-connectivity NeSy task (branch orbit-vs-indecater-scale): the graph escape from the
+dense+expensive+symmetric tension.
+
+Concepts define a GRAPH, not a flat tuple: 2m MNIST digit images are read as m edges over V nodes
+(each image is a node-id in {0..V-1}; a pair of images is an edge). Label y=1 iff the graph is
+CONNECTED (every node reachable from every other). phi is invariant under S_V VERTEX RELABELING
+(renaming nodes preserves connectivity), so this reuses the exact S_V orbit machinery from has-a-repeat
+-- only phi and data-gen change. Unlike has-a-repeat, exact marginalization (network reliability) is
+#P-hard, so there is no cheap exact-WMC baseline: sampling is genuinely forced.
+
+This is the pipeline-validation build; colorability (NP-hard per-world solve) is the follow-up that adds
+the expensive-per-world property. Reuses groupavg_rloo CNN + estimators; proper val/test.
+"""
+import argparse, os, random, re
+import numpy as np
+import torch
+
+from groupavg_rloo import CNN, rloo_loss, indecater_loss, load, set_seed, probs, DEV
+
+V, M_EDGES = 6, 7                                         # nodes, edges (n = 2*M_EDGES concept items)
+
+
+def connected(w):                                        # w[...,2m] node-ids in {0..V-1} -> bool[...]
+    lead = w.shape[:-1]
+    e = w.reshape(-1, M_EDGES, 2)                         # [N,m,2]
+    N = e.shape[0]
+    A = torch.zeros(N, V, V, device=w.device)
+    idx = torch.arange(N, device=w.device).unsqueeze(1)  # [N,1]
+    u, v = e[..., 0], e[..., 1]                           # [N,m]
+    A[idx, u, v] = 1.0; A[idx, v, u] = 1.0
+    A = A + torch.eye(V, device=w.device)                # self-loops
+    R = (A > 0).float()
+    for _ in range(int(np.ceil(np.log2(V))) + 1):        # transitive closure by repeated squaring
+        R = (R @ R > 0).float()
+    conn = (R.sum(-1) == V).all(-1)                      # every node reaches all V
+    return conn.reshape(lead)
+
+
+def gen_conn_sets(ypool, n_sets, seed):
+    """Balanced connected/disconnected graphs; concepts are MNIST image indices for the endpoint digits."""
+    rng = random.Random(seed)
+    by_digit = [(ypool == d).nonzero().flatten() for d in range(V)]
+    n = 2 * M_EDGES
+    idx = torch.zeros(n_sets, n, dtype=torch.long); lab = torch.zeros(n_sets, dtype=torch.long)
+    for j in range(n_sets):
+        if rng.random() < 0.5:                           # CONNECTED: spanning tree + extra edges
+            perm = list(range(V)); rng.shuffle(perm)
+            edges = [(perm[i], perm[rng.randrange(i)]) for i in range(1, V)]     # random tree
+            while len(edges) < M_EDGES:
+                a, b = rng.randrange(V), rng.randrange(V)
+                if a != b: edges.append((a, b))
+            lab[j] = 1
+        else:                                            # DISCONNECTED: isolate a nonempty subset
+            k = rng.randint(1, V - 1); part = set(rng.sample(range(V), k))
+            edges = []
+            while len(edges) < M_EDGES:
+                a, b = rng.randrange(V), rng.randrange(V)
+                if a != b and ((a in part) == (b in part)): edges.append((a, b))   # only within a side
+            lab[j] = 0
+        flat = [x for e in edges for x in e]
+        for c, d in enumerate(flat):
+            pool = by_digit[d]; idx[j, c] = pool[rng.randrange(len(pool))]
+    return idx, lab
+
+
+@torch.no_grad()
+def eval_acc(model, imgs, idx, lab, bs=512):
+    model.eval(); correct = 0
+    for i in range(0, len(idx), bs):
+        p = probs(model, imgs[idx[i:i + bs]].to(DEV))
+        pred = connected(p.argmax(-1)).long().cpu()
+        correct += (pred == lab[i:i + bs]).sum().item()
+    model.train(); return correct / len(idx)
+
+
+def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval, yval, logf, n_sets):
+    set_seed(seed)
+    tr_idx, tr_lab = gen_conn_sets(ytr, n_sets, seed)
+    va_idx, va_lab = gen_conn_sets(yval, 4000, seed + 777)
+    te_idx, te_lab = gen_conn_sets(yte, 4000, 424242)
+    model = CNN(V=V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
+    open(logf, "w").close()
+    for ep in range(epochs):
+        model.train(); perm = torch.randperm(n_sets)
+        for i in range(0, n_sets, bs):
+            b = tr_idx[perm[i:i + bs]]; yb = tr_lab[perm[i:i + bs]].to(DEV)
+            p = probs(model, xtr[b].to(DEV))
+            loss = indecater_loss(p, yb, K, connected, loss_type) if method == "indecater" \
+                else rloo_loss(p, yb, K, M if method == "orbit" else 0, connected, loss_type)
+            opt.zero_grad(); loss.backward(); opt.step()
+        va = eval_acc(model, xval, va_idx, va_lab); te = eval_acc(model, xte, te_idx, te_lab)
+        with open(logf, "a") as f:
+            f.write(f"epoch {ep}\tloss {float(loss):.4f}\tval_acc {va:.4f}\ttest_acc {te:.4f}\n")
+    rows = [(float(re.search(r'val_acc ([0-9.]+)', l).group(1)),
+             float(re.search(r'test_acc ([0-9.]+)', l).group(1))) for l in open(logf)]
+    return rows[int(np.argmax([r[0] for r in rows]))][1]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--method", default="orbit", choices=["rloo", "indecater", "orbit"])
+    ap.add_argument("--K", type=int, default=8); ap.add_argument("--M", type=int, default=16)
+    ap.add_argument("--epochs", type=int, default=30); ap.add_argument("--seeds", type=int, default=5)
+    ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--bs", type=int, default=128)
+    ap.add_argument("--loss", default="nll", choices=["nll", "linear"])
+    ap.add_argument("--n_sets", type=int, default=8000); ap.add_argument("--outdir", default="runs_graph")
+    args = ap.parse_args()
+    os.makedirs(args.outdir, exist_ok=True)
+    xtr, ytr = load(True); xte, yte = load(False)
+    xval, yval = xtr[50000:], ytr[50000:]; xtr, ytr = xtr[:50000], ytr[:50000]
+    print(f"GRAPHCONN V={V} m={M_EDGES} method={args.method} K={args.K} loss={args.loss} device={DEV}")
+    accs = []
+    for s in range(args.seeds):
+        logf = os.path.join(args.outdir, f"{args.method}_K{args.K}_{args.loss}_seed{s}.log")
+        acc = run(args.method, args.K, args.M, args.epochs, s, args.lr, args.bs, args.loss,
+                  xtr, ytr, xte, yte, xval, yval, logf, args.n_sets)
+        accs.append(acc); print(f"  seed{s} test@bestval {acc:.3f}", flush=True)
+    print(f"== {args.method} K={args.K} loss={args.loss}: test {np.mean(accs):.3f}+-{np.std(accs):.3f} ==")
+
+
+if __name__ == "__main__":
+    main()
