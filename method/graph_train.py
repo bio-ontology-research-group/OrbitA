@@ -75,13 +75,14 @@ def eval_acc(model, imgs, idx, lab, bs=512):
 
 
 def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval, yval, logf, n_sets,
-        beta=0.0):
+        beta=0.0, patience=120):
     set_seed(seed)
     tr_idx, tr_lab = gen_conn_sets(ytr, n_sets, seed)
     va_idx, va_lab = gen_conn_sets(yval, 4000, seed + 777)
     te_idx, te_lab = gen_conn_sets(yte, 4000, 424242)
     model = CNN(V=V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
     open(logf, "w").close()
+    best_val, since = -1.0, 0                             # early stopping: patience epochs w/o val improvement
     for ep in range(epochs):
         model.train(); perm = torch.randperm(n_sets)
         for i in range(0, n_sets, bs):
@@ -96,6 +97,9 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
         va = eval_acc(model, xval, va_idx, va_lab); te = eval_acc(model, xte, te_idx, te_lab)
         with open(logf, "a") as f:
             f.write(f"epoch {ep}\tloss {float(loss):.4f}\tval_acc {va:.4f}\ttest_acc {te:.4f}\n")
+        since = 0 if va > best_val + 1e-4 else since + 1
+        best_val = max(best_val, va)
+        if since >= patience: break                       # stop only after a long val plateau
     rows = [(float(re.search(r'val_acc ([0-9.]+)', l).group(1)),
              float(re.search(r'test_acc ([0-9.]+)', l).group(1))) for l in open(logf)]
     return rows[int(np.argmax([r[0] for r in rows]))][1]
@@ -105,7 +109,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", default="orbit", choices=["rloo", "indecater", "orbit"])
     ap.add_argument("--K", type=int, default=8); ap.add_argument("--M", type=int, default=16)
-    ap.add_argument("--epochs", type=int, default=30); ap.add_argument("--seeds", type=int, default=5)
+    ap.add_argument("--epochs", type=int, default=1000); ap.add_argument("--seeds", type=int, default=5)
+    ap.add_argument("--patience", type=int, default=120)
     ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--bs", type=int, default=128)
     ap.add_argument("--loss", default="nll", choices=["nll", "linear"])
     ap.add_argument("--n_sets", type=int, default=8000); ap.add_argument("--outdir", default="runs_graph")
@@ -119,7 +124,7 @@ def main():
     for s in range(args.seeds):
         logf = os.path.join(args.outdir, f"{args.method}_K{args.K}_{args.loss}_b{args.beta:g}_seed{s}.log")
         acc = run(args.method, args.K, args.M, args.epochs, s, args.lr, args.bs, args.loss,
-                  xtr, ytr, xte, yte, xval, yval, logf, args.n_sets, args.beta)
+                  xtr, ytr, xte, yte, xval, yval, logf, args.n_sets, args.beta, args.patience)
         accs.append(acc); print(f"  seed{s} test@bestval {acc:.3f}", flush=True)
     print(f"== {args.method} K={args.K} loss={args.loss}: test {np.mean(accs):.3f}+-{np.std(accs):.3f} ==")
 
