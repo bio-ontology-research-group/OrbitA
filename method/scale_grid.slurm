@@ -10,7 +10,7 @@
 # 6 K x 3 V x 4 noise x 3 method = 216 array tasks (each runs --seeds 8). Synthetic -> no data dep.
 cd /ibex/user/zhapacfp/hott-nesy-learning/method
 mkdir -p slurm_logs
-PY=/ibex/user/zhapacfp/hott-nesy-learning/.venv/bin/python
+PY=~/miniforge3/envs/dgltn/bin/python  # persistent home env (do NOT install into /ibex scratch, it purges)
 K=(2 3 4 8 16 64); V=(20 50 100); NZ=(0 0.5 1.0 2.0); MTH=(rloo indecater orbit)
 i=$SLURM_ARRAY_TASK_ID
 m=$(( i % 3 )); i=$(( i / 3 ))
