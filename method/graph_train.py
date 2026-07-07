@@ -74,7 +74,8 @@ def eval_acc(model, imgs, idx, lab, bs=512):
     model.train(); return correct / len(idx)
 
 
-def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval, yval, logf, n_sets):
+def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval, yval, logf, n_sets,
+        beta=0.0):
     set_seed(seed)
     tr_idx, tr_lab = gen_conn_sets(ytr, n_sets, seed)
     va_idx, va_lab = gen_conn_sets(yval, 4000, seed + 777)
@@ -88,6 +89,9 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
             p = probs(model, xtr[b].to(DEV))
             loss = indecater_loss(p, yb, K, connected, loss_type) if method == "indecater" \
                 else rloo_loss(p, yb, K, M if method == "orbit" else 0, connected, loss_type)
+            if beta > 0:                                  # entropy stabilizer (Prop 4: removes collapse traps)
+                H = -(p * p.clamp_min(1e-12).log()).sum(-1).mean()
+                loss = loss - beta * H
             opt.zero_grad(); loss.backward(); opt.step()
         va = eval_acc(model, xval, va_idx, va_lab); te = eval_acc(model, xte, te_idx, te_lab)
         with open(logf, "a") as f:
@@ -105,6 +109,7 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--bs", type=int, default=128)
     ap.add_argument("--loss", default="nll", choices=["nll", "linear"])
     ap.add_argument("--n_sets", type=int, default=8000); ap.add_argument("--outdir", default="runs_graph")
+    ap.add_argument("--beta", type=float, default=0.0, help="entropy stabilizer coefficient")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
     xtr, ytr = load(True); xte, yte = load(False)
@@ -112,9 +117,9 @@ def main():
     print(f"GRAPHCONN V={V} m={M_EDGES} method={args.method} K={args.K} loss={args.loss} device={DEV}")
     accs = []
     for s in range(args.seeds):
-        logf = os.path.join(args.outdir, f"{args.method}_K{args.K}_{args.loss}_seed{s}.log")
+        logf = os.path.join(args.outdir, f"{args.method}_K{args.K}_{args.loss}_b{args.beta:g}_seed{s}.log")
         acc = run(args.method, args.K, args.M, args.epochs, s, args.lr, args.bs, args.loss,
-                  xtr, ytr, xte, yte, xval, yval, logf, args.n_sets)
+                  xtr, ytr, xte, yte, xval, yval, logf, args.n_sets, args.beta)
         accs.append(acc); print(f"  seed{s} test@bestval {acc:.3f}", flush=True)
     print(f"== {args.method} K={args.K} loss={args.loss}: test {np.mean(accs):.3f}+-{np.std(accs):.3f} ==")
 
