@@ -72,7 +72,7 @@ def run(method, V, n, dim, noise, K, M, epochs, seed, n_sets, bs, lr, logdir):
     xtr, ytr = make_data(V, n, n_sets, seed, dim, noise, E)
     xte, yte = make_data(V, n, 4000, 9999, dim, noise, E)
     model = Perc(dim, V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
-    logf = os.path.join(logdir, f"{method}_V{V}_seed{seed}.log"); open(logf, "w").close()
+    logf = os.path.join(logdir, f"{method}_V{V}_K{K}_M{M}_seed{seed}.log"); open(logf, "w").close()
     step_times, best = [], 0.0
     for ep in range(epochs):
         model.train(); perm = torch.randperm(n_sets)
