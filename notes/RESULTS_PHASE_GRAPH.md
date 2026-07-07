@@ -1,0 +1,82 @@
+# Results of record — small-K reliability / sample-efficiency of orbit-averaging (branch orbit-vs-indecater-scale)
+
+Consolidated 2026-07-07. All runs: NLL control-variate objective (grounded on catlog), proper
+train/val/test (select epoch by val, report test), best-over-training retired in favor of val-selection.
+Estimators are byte-identical across tasks (`groupavg_rloo.py`); only phi + data-gen change.
+
+## The claim, scoped honestly
+On tasks with a reward symmetry, **orbit-averaging (Rao-Blackwellizing the REINFORCE score over the
+reward's symmetry group) is markedly more sample-efficient and reliable than vanilla RLOO and IndeCateR
+at small sample budgets K** — *when the perception is hard enough that gradient variance is the
+bottleneck*. It does NOT help when perception is easy (variance isn't the bottleneck).
+
+## 1. MNIST has-a-repeat (n=4, V=10, S_10) — proper val/test, 8 seeds, test @ best-val
+NLL loss:
+| K | rloo | indecater | orbit |
+|---|------|-----------|-------|
+| 4 | 0.626+-0.18 | 0.576+-0.15 | **0.901+-0.14** |
+| 8 | 0.745+-0.23 | 0.862+-0.20 | **0.978+-0.003** |
+| 16| 0.869+-0.18 | 0.789+-0.22 | 0.978+-0.002 |
+| 64| 0.922+-0.15 | 0.972+-0.02 | 0.979+-0.002 |
+
+Orbit is reliable (sigma~0.003) at small K where rloo/indecater are erratic (sigma~0.15-0.23). The
+LINEAR objective is uniformly weaker (so the effect is NOT a loss artifact; NLL is where orbit shines).
+Result is unchanged vs test-peeking best-over-training -> not a metric artifact.
+
+## 2. Synthetic has-a-repeat (scale_synth, MLP on noisy prototype embeddings), 8 seeds
+orbit-rloo gap ~= 0 across the whole K x V x noise grid (V in {20,50,100}, noise in {0,0.5,1,2},
+K in {2..64}). The earlier "+0.175 at K=2" was a 3-seed fluke. **Diagnosis:** the synthetic perception
+is too *easy to learn* (even a wild small-K gradient trains the MLP), so estimator variance is not the
+bottleneck. The `noise` knob makes inputs noisy but the input->concept map stays trivial. This isolates
+the effect to PERCEPTION-LEARNING difficulty, not input noise, and not the task/loss (both shared w/ MNIST).
+
+## 3. Kandinsky (RSBench, real scene CNN, S_3 x S_3), K=16, 3 seeds
+Perception too easy: both methods hit 1.0 in 1-2 epochs. Orbit no advantage; 1/2 seeds collapsed.
+Confirms: easy perception -> orbit unnecessary and its extra machinery can even destabilize. Wrong regime.
+
+## 4. Visual 4x4 Sudoku (16 MNIST cells, S_4, valid-Sudoku reward) -- NEGATIVE, informative
+ALL methods flat at chance (0.51) for all epochs, orbit included. **Root cause:** valid-Sudoku is a
+universal-conjunctive constraint over 16 cells -> a sampled grid is essentially never valid ->
+reward ~0 for positives, ~1 for negatives -> zero gradient signal for ANY sampling method. Orbit
+averages the score, not the reward, so it can't densify a sparse reward. **Scope lesson:** sampling-NeSy
+(and orbit) needs a DENSE reward (existential/disjunctive); conjunctive-global constraints are
+exponentially sparse and unlearnable by sampling.
+
+## 5. Graph-connectivity (14 MNIST images = 7 edges over V=6 nodes; phi = connected; S_6 vertex relabel)
+Exact marginalization is #P-hard (network reliability) -> **no cheap exact-WMC baseline; sampling is
+genuinely forced** (removes the has-a-repeat "why not just do exact" crutch). K-sweep, 8 seeds,
+early-stop (max 1000 ep, patience 120), test @ best-val / #converged(>0.7)-of-8:
+
+| method | K=8 | K=16 | K=32 | K=64 |
+|--------|-----|------|------|------|
+| orbit     | 0.62 (2/8) | 0.80 (5/8) | 0.81 (5/8) | **0.92 (7/8)** |
+| rloo      | 0.50 (0/8) | 0.50 (0/8) | 0.62 (2/8) | 0.68 (3/8) |
+| indecater | 0.50 (0/8) | 0.50 (0/8) | 0.50 (0/8) | 0.56 (1/8) |
+
+Orbit dominates at every budget (5/8 at K=16 where baselines are 0/8; 7/8 at K=64 vs rloo 3/8,
+indecater 1/8): **2-4x more sample-efficient and far more reliable.** HONEST NUANCE: vanilla is not
+hopeless at every budget (3/8 at K=64), so the claim is "far more efficient," not "only orbit works."
+Median epochs ran ~120-140 (patience plateau) -> non-converging seeds are genuinely stuck (collapse
+traps), not slow.
+
+## 6. Entropy stabilizer on graph-connectivity (K=8, beta sweep, 8 seeds)
+orbit beta=0 -> 2/8 ; beta=0.02 -> 3/8 ; beta=0.1 -> 0/8. rloo/indecater 0/8 regardless.
+Entropy gives at most a marginal, within-noise help and TOO MUCH (0.1) kills learning. **Prop 4 does not
+get strong empirical teeth here** — do not over-claim the entropy stabilizer on this task.
+
+## The task-design tension (from the 3-agent search) and where we go next
+dense (existential/disjunctive) vs expensive (solve-not-check) vs symmetric (relabeling-invariant) are
+in tension. For a FLAT TUPLE, S_V-invariance forces phi through the cheap equality partition. **Escape:
+let concepts define a GRAPH and phi be an isomorphism-invariant SOLVE property** (vertex relabel = S_V).
+At a combinatorial PHASE TRANSITION, ~50% YES (dense) coincides with the solver-hardness peak (expensive).
+
+**The "orbit = larger K" objection is now visible in the connectivity data** (orbit at K=16 ~ vanilla at
+K>>64). Connectivity CANNOT rebut it because its per-world phi (BFS on 6 nodes) is cheap -> "just use
+larger K, it's free." **Colorability is the necessary next task:** phi = "is G(w) 3-colorable" is an
+NP-hard per-world SOLVE, so orbit's effective-K-for-free is paid in expensive solver calls, and
+vanilla-at-larger-K costs many times more compute. (Caveat: at V<=10 even NP-hard solves are fast in
+wall-clock; the expensive-phi point may need a phi-cost-vs-V measurement or larger V via EMNIST.)
+
+Non-starters ruled out: MNIST-addition (cheap+tractable+asymmetric), Warcraft path (sparse+asymmetric),
+Sudoku (sparse). Established-but-weaker: scaled Kand-Logic (cheap per-world phi), CLUTRR (entity- not
+value-relabel, GNN-default). See the search transcripts for the full landscape.
