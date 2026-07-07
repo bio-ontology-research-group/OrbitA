@@ -111,6 +111,7 @@ def main():
     ap.add_argument("--K", type=int, default=8); ap.add_argument("--M", type=int, default=16)
     ap.add_argument("--epochs", type=int, default=1000); ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--patience", type=int, default=120)
+    ap.add_argument("--seed", type=int, default=-1, help="single seed for Slurm arrays; -1 = loop --seeds")
     ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--bs", type=int, default=128)
     ap.add_argument("--loss", default="nll", choices=["nll", "linear"])
     ap.add_argument("--n_sets", type=int, default=8000); ap.add_argument("--outdir", default="runs_graph")
@@ -121,7 +122,7 @@ def main():
     xval, yval = xtr[50000:], ytr[50000:]; xtr, ytr = xtr[:50000], ytr[:50000]
     print(f"GRAPHCONN V={V} m={M_EDGES} method={args.method} K={args.K} loss={args.loss} device={DEV}")
     accs = []
-    for s in range(args.seeds):
+    for s in ([args.seed] if args.seed >= 0 else range(args.seeds)):
         logf = os.path.join(args.outdir, f"{args.method}_K{args.K}_{args.loss}_b{args.beta:g}_seed{s}.log")
         acc = run(args.method, args.K, args.M, args.epochs, s, args.lr, args.bs, args.loss,
                   xtr, ytr, xte, yte, xval, yval, logf, args.n_sets, args.beta, args.patience)
