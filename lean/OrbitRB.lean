@@ -159,9 +159,58 @@ theorem mse_le {r : X → ℚ} (hr : IsInvariant (G := G) r) (hq : Pos q) :
   rw [unbiased q s hr hq]
   exact sub_le_sub_right (second_moment_le q s hr hq) _
 
+/-- Per-orbit second moment of the ORBIT-AVERAGED estimator, in closed form. -/
+theorem orbit_sm_bar {r : X → ℚ} (hr : IsInvariant (G := G) r) (hq : Pos q)
+    (ω : orbitRel.Quotient G X) :
+    ∑ y : orbit G ω.out, q (y:X) * (r (y:X) * sbar G q s (y:X)) ^ 2
+      = r ω.out ^ 2 * (Ssum q s ω ^ 2 / W q ω) := by
+  calc ∑ y : orbit G ω.out, q (y:X) * (r (y:X) * sbar G q s (y:X)) ^ 2
+      = ∑ y : orbit G ω.out, q (y:X) * (r ω.out * (Ssum q s ω / W q ω)) ^ 2 := by
+        refine Finset.sum_congr rfl (fun y _ => ?_)
+        rw [sbar_eq q s ω y, const_on_orbit hr ω y]
+    _ = (∑ y : orbit G ω.out, q (y:X)) * (r ω.out * (Ssum q s ω / W q ω)) ^ 2 := by
+        rw [← Finset.sum_mul]
+    _ = W q ω * (r ω.out * (Ssum q s ω / W q ω)) ^ 2 := rfl
+    _ = r ω.out ^ 2 * (Ssum q s ω ^ 2 / W q ω) := by
+        have hWne : W q ω ≠ 0 := (W_pos q hq ω).ne'
+        field_simp
+
+/-- Per-orbit second moment of the VANILLA estimator, in closed form. -/
+theorem orbit_sm {r : X → ℚ} (hr : IsInvariant (G := G) r) (ω : orbitRel.Quotient G X) :
+    ∑ y : orbit G ω.out, q (y:X) * (r (y:X) * s (y:X)) ^ 2
+      = r ω.out ^ 2 * (∑ y : orbit G ω.out, q (y:X) * s (y:X) ^ 2) := by
+  rw [Finset.mul_sum]
+  refine Finset.sum_congr rfl (fun y _ => ?_)
+  rw [const_on_orbit hr ω y]; ring
+
+/-- **Proposition 2, exact form.** The second-moment reduction is EXACTLY the `r²`-weighted
+    within-orbit spread `Σ q·s² − Ssum²/W` (= belief-weighted within-orbit variance of the score),
+    summed over orbits — not merely `≥ 0`. This is the equality the paper asserts. -/
+theorem second_moment_gap_eq {r : X → ℚ} (hr : IsInvariant (G := G) r) (hq : Pos q) :
+    (∑ x : X, q x * (r x * s x) ^ 2) - (∑ x : X, q x * (r x * sbar G q s x) ^ 2)
+      = ∑ ω : orbitRel.Quotient G X,
+          r ω.out ^ 2 * ((∑ y : orbit G ω.out, q (y:X) * s (y:X) ^ 2) - Ssum q s ω ^ 2 / W q ω) := by
+  rw [sum_regroup (G := G) (fun x => q x * (r x * s x) ^ 2),
+      sum_regroup (G := G) (fun x => q x * (r x * sbar G q s x) ^ 2),
+      ← Finset.sum_sub_distrib]
+  refine Finset.sum_congr rfl (fun ω _ => ?_)
+  rw [orbit_sm q s hr ω, orbit_sm_bar q s hr hq ω]; ring
+
+/-- **Variance-gap equality.** `Var[V] − Var[O]` equals exactly the `r²`-weighted within-orbit
+    variance (same means by `unbiased`, so the gap is purely the second-moment gap). -/
+theorem var_gap_eq {r : X → ℚ} (hr : IsInvariant (G := G) r) (hq : Pos q) :
+    ((∑ x : X, q x * (r x * s x) ^ 2) - (∑ x : X, q x * (r x * s x)) ^ 2)
+      - ((∑ x : X, q x * (r x * sbar G q s x) ^ 2) - (∑ x : X, q x * (r x * sbar G q s x)) ^ 2)
+      = ∑ ω : orbitRel.Quotient G X,
+          r ω.out ^ 2 * ((∑ y : orbit G ω.out, q (y:X) * s (y:X) ^ 2) - Ssum q s ω ^ 2 / W q ω) := by
+  rw [unbiased q s hr hq, sub_sub_sub_cancel_right]
+  exact second_moment_gap_eq q s hr hq
+
 -- Trust check: only standard axioms, no sorryAx.
 #print axioms unbiased
 #print axioms second_moment_le
 #print axioms mse_le
+#print axioms second_moment_gap_eq
+#print axioms var_gap_eq
 
 end OrbitRB
