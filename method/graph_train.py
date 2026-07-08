@@ -119,6 +119,15 @@ def eval_acc(model, imgs, idx, lab, reward_fn, bs=512):
     model.train(); return correct / len(idx)
 
 
+@torch.no_grad()
+def predict(model, imgs, idx, reward_fn, bs=512):        # per-instance concept probs + predicted label
+    model.eval(); ps, pl = [], []
+    for i in range(0, len(idx), bs):
+        p = probs(model, imgs[idx[i:i + bs]].to(DEV))
+        ps.append(p.cpu()); pl.append(reward_fn(p.argmax(-1)).long().cpu())
+    model.train(); return torch.cat(ps), torch.cat(pl)
+
+
 def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval, yval, logf, n_sets,
         beta=0.0, patience=120, reward_fn=connected, gen_fn=None):
     set_seed(seed)
@@ -142,8 +151,14 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
         va = eval_acc(model, xval, va_idx, va_lab, reward_fn); te = eval_acc(model, xte, te_idx, te_lab, reward_fn)
         with open(logf, "a") as f:
             f.write(f"epoch {ep}\tloss {float(loss):.4f}\tval_acc {va:.4f}\ttest_acc {te:.4f}\n")
-        since = 0 if va > best_val + 1e-4 else since + 1
-        best_val = max(best_val, va)
+        if va > best_val + 1e-4:                           # new best: dump raw test predictions at this epoch
+            best_val, since = va, 0
+            cp, pl = predict(model, xte, te_idx, reward_fn)
+            np.savez_compressed(logf[:-4] + "_preds.npz", concept_probs=cp.half().numpy(),
+                                pred_label=pl.numpy(), true_label=te_lab.numpy(),
+                                true_concepts=yte[te_idx].numpy(), epoch=ep)
+        else:
+            since += 1
         if since >= patience: break                       # stop only after a long val plateau
     rows = [(float(re.search(r'val_acc ([0-9.]+)', l).group(1)),
              float(re.search(r'test_acc ([0-9.]+)', l).group(1))) for l in open(logf)]
