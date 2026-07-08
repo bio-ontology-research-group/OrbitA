@@ -97,3 +97,30 @@ wall-clock; the expensive-phi point may need a phi-cost-vs-V measurement or larg
 Non-starters ruled out: MNIST-addition (cheap+tractable+asymmetric), Warcraft path (sparse+asymmetric),
 Sudoku (sparse). Established-but-weaker: scaled Kand-Logic (cheap per-world phi), CLUTRR (entity- not
 value-relabel, GNN-default). See the search transcripts for the full landscape.
+
+## Baselines
+
+### DeepProbLog (exact WMC ceiling) -- intractability MEASURED (workstation, 2026-07-08)
+ExactEngine = PySDD knowledge compilation + weighted model counting; encoding mirrors graph_train.py
+(V=6, M_EDGES=7, `connected`). Correctness cross-checked: V=3 ExactEngine P(connected) matches brute-force
+enumeration. CPU-only; each config wrapped in `/usr/bin/time -v` + `ulimit -v` 220GB cap + 30-min timeout;
+workstation 251.5 GB RAM. Scaling of a SINGLE connectivity marginal:
+
+| V | edges | world space | compile+solve | peak RSS | outcome |
+|---|-------|-------------|---------------|----------|---------|
+| 3 | 4 | 6.6e3  | 0.25 s | 0.62 GB  | solved (P=0.737) |
+| 4 | 5 | 1.05e6 | 200 s  | 10.32 GB | solved (P=0.607) |
+| 5 | 6 | 2.44e8 | timeout | 159.44 GB | FAILED (30-min timeout) |
+| **6 (our task)** | 7 | 7.84e10 | timeout | **184.78 GB** | **FAILED (30-min timeout, 73% of cap, still climbing)** |
+
+Blow-up ~800x time / ~17x memory for one extra vertex (V=3->4). **Exact WMC fails one vertex BELOW the
+real task (V=5), so our V=6 task cannot be run exactly at all** -- sampling is forced. has-a-repeat (10^4
+worlds) solves instantly, so it remains the tractable ceiling; the graph tasks are past the #P/NP wall.
+Repro: `~/Git/deepproblog/src/run_connectivity.py`, `run_scaling.sh`; logs in `conn_scaling/`.
+Paper sentence drafted (theory NP/#P-hardness + this measured OOM). Colorability not run (strictly harder
+than connectivity, would fail at least as early).
+
+### NeSyDM (sampling competitor) -- RUNNING (ibex 48338881, epochs=1000 patience=120, fair protocol)
+[TODO: fill test / #converged per (task, lr, K) when the 288-cell grid lands. Preliminary one-cell signal:
+collapsed to chance on conn at lr=3e-3 (concept acc 1/6) -- the reasoning-shortcut collapse; full lr x K
+grid pending to confirm no config escapes.]
