@@ -120,7 +120,19 @@ Repro: `~/Git/deepproblog/src/run_connectivity.py`, `run_scaling.sh`; logs in `c
 Paper sentence drafted (theory NP/#P-hardness + this measured OOM). Colorability not run (strictly harder
 than connectivity, would fail at least as early).
 
-### NeSyDM (sampling competitor) -- RUNNING (ibex 48338881, epochs=1000 patience=120, fair protocol)
-[TODO: fill test / #converged per (task, lr, K) when the 288-cell grid lands. Preliminary one-cell signal:
-collapsed to chance on conn at lr=3e-3 (concept acc 1/6) -- the reasoning-shortcut collapse; full lr x K
-grid pending to confirm no config escapes.]
+### NeSyDM (sampling competitor) -- DONE (ibex 48338881, epochs=1000 patience=120, FAIR protocol; 2026-07-08)
+Grid: task x lr{3e-4,1e-3,3e-3} x K{8,16,32,64} x 8 seeds; our CNN + our phi (verbatim), diffusion internals
+at repo defaults. NeSyDM's CORE estimator IS RLOO (`simple_nesy_diff.py:rloo_loss`), wrapped in masked
+diffusion; so it is comparable to vanilla RLOO (and behaves like it). Best (lr,K) per task, test /
+#converged(>=0.9)-of-seeds:
+- **has-a-repeat**: best lr=3e-4 K=32 -> 0.679 (3/8). Erratic; most cells collapse (~0.50), a few seeds
+  escape. (Comparable to / slightly worse than vanilla RLOO -- diffusion machinery doesn't rescue it.)
+- **connectivity**: 0/N at EVERY cell, flat at chance (~0.497), concept acc at chance (~1/6). COMPLETE
+  collapse. conn K=8 ran 165 epochs flat -> genuine failure, not under-training.
+- **3-colorability**: best lr=3e-4 K=16 -> 0.618 (1/4). Near-complete collapse (0-1/8).
+
+vs **OrbitA**: has-a-repeat ~8/8 (0.978); conn 2/8->7/8 (with K); col3 4/8->7/8. **OrbitA >> NeSyDM on all
+three**, completely so on the graph tasks. NeSyDM's rejection sampler (`reject_sample_w_0`) made conn/col3
+at K>=32 COMPUTATIONALLY INFEASIBLE (2.5-3.5 h/cell for ~6 flat-at-chance epochs -> cancelled), itself a
+practicality mark against it. Sanity: diffusion path active (multi-term loss fluctuates; concept acc = chance
+on collapsed seeds), not a silent vanilla-RLOO no-op.
