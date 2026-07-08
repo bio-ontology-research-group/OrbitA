@@ -9,6 +9,36 @@ confusable orbits without any post-hoc averaging.
 See `LEARNING_PLAN.md` for the full plan (Task 1 → gradient semiring → differentiable
 circuit) and the conceptual framing.
 
+> **Note (current work):** the sections below (factorized head, `arch`/`reg`, BEARS, `rs_mixed`)
+> describe the earlier exploratory direction and are stale. The current work is **OrbitA**, orbit-averaged
+> RLOO for sample-efficient NeSy learning (`method/groupavg_rloo.py`, `method/graph_train.py`); its
+> selected hyperparameters are below.
+
+## Selected hyperparameters (OrbitA experiments)
+
+One protocol for all runs; the sample budget `K` is the only swept axis (no learning-rate search for our
+estimators). Every run saves a best-validation checkpoint (`*_best.pt`) and per-instance predictions
+(`*_preds.npz`: `concept_probs, pred_label, true_label, true_concepts`) plus a per-epoch log.
+
+- **Perception**: small CNN — `Conv(1→16,3x3)+pool, Conv(16→32,3x3)+pool, Linear(32·7·7→64), Linear(64→V)`
+  (~106K params).
+- **Optimizer**: Adam, lr `1e-3`, batch size `128`.
+- **Training**: up to `1000` epochs, early stopping (patience `120` on validation); select best-val epoch,
+  report test; `8` seeds. Objective: NLL control-variate (`--loss nll`), grounded on IndeCateR/catlog.
+- **K** (world samples/step): `{4,8,16,32,64}`. **OrbitA M** (orbit relabelings): `16`. RLOO = `M=0`;
+  IndeCateR = exact per-concept sum. **Entropy stabilizer** `beta=0` (not used).
+- **Tasks**: has-a-repeat (`--task hasrep --V 10`, n=4, G=S_10; 50k/10k train/val + MNIST test);
+  connectivity / 3-colorability (`graph_train.py --task conn|col3`, V=6 vertices, 7 edges/14 images,
+  G=S_6; 8k train / 4k val / 4k test, balanced).
+- **Baselines**: NeSyDM (same CNN + phi; diffusion internals at repo defaults: 8 steps, first-hitting,
+  `entropy_weight 0.01`, `w_denoise_weight 2e-5`; lr `{3e-4,1e-3,3e-3}`, K matched). DeepProbLog (exact SDD).
+
+Example runs:
+```
+python method/groupavg_rloo.py --task hasrep --V 10 --balanced --methods rloo,indecater,rloo_orbit --K 8 --seeds 8 --loss nll
+python method/graph_train.py   --task conn --method orbit --K 16 --seeds 8
+```
+
 ## The method
 
 Both experiments add a **factorized hierarchical head** that realizes the
