@@ -404,6 +404,7 @@ def main():
                                               task_name=args.task, world_label=world_label)
             np.savez_compressed(os.path.join(preddir, f"{m}_seed{s}.npz"), p_hasrep=P, label=lab,
                                 concept_probs=cp, pred_label=pl, true_label=tl, true_concepts=tc)
+            torch.save(model.state_dict(), os.path.join(preddir, f"{m}_seed{s}_best.pt"))   # checkpoint at same preds point
             summ[m].append(r)
     print(f"\n=== has-a-repeat n={args.n} beta={args.beta} | acc[0,1] up, ECE[0,1] down "
           f"(rep-rate {summ[methods[0]][0]['rep_rate']:.3f}) ===")

@@ -157,6 +157,7 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
             np.savez_compressed(logf[:-4] + "_preds.npz", concept_probs=cp.half().numpy(),
                                 pred_label=pl.numpy(), true_label=te_lab.numpy(),
                                 true_concepts=yte[te_idx].numpy(), epoch=ep)
+            torch.save(model.state_dict(), logf[:-4] + "_best.pt")   # checkpoint at same best-val point
         else:
             since += 1
         if since >= patience: break                       # stop only after a long val plateau
