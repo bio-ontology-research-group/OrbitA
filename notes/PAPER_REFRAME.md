@@ -54,3 +54,14 @@ extra program-evaluation cost, and it matters most where exact inference is intr
 - Theorem TODO still open: finite-M variance law Var[O_M]=Var[V]-Delta(M-1)/M (harder Lean; optional).
 
 Waiting for NeSyDM + DeepProbLog results before drafting (per FZ 2026-07-08).
+
+## Post-grid follow-up: NeSyDM + OrbitA (re-test skeptically)
+Phase 3 found the NeSyDM+orbit graft "did not transfer" (H1: NeSyDM never identifies the concept under
+unidentifiability, so no direction to fix; H2: orbit ESS collapses to identity -> orbit becomes vanilla).
+BUT that was the OLD harness, has-a-repeat ONLY, and H2 (`orbit_ess`) was NEVER MEASURED -> inconclusive
+for the current setting, not a settled negative (FZ 2026-07-08: give it the benefit of the doubt).
+Re-attempt checklist when we take it up: (1) LOG orbit_ess (measure H2); (2) if the orbit softmax
+collapses to identity, temper it / use uniform orbit weights; (3) test on the GRAPH tasks (conn/col3),
+where standalone OrbitA wins clearest and NeSyDM collapses hardest (0/7). Also: ironclad sanity check that
+NeSyDM's diffusion/entropy loss terms are nonzero (add per-component logging) -> confirm NeSyDM != a
+silent vanilla-RLOO no-op. Optional extension, not a blocker for the standalone OrbitA story.
