@@ -36,7 +36,7 @@ def make_data(V, n, n_sets, seed, dim, noise, E):
         vals[j] = v
         lab[j] = int(has_rep(v.unsqueeze(0)).item())
     feats = E[vals] + noise * torch.randn(n_sets, n, dim, generator=g)
-    return feats, lab
+    return feats, lab, vals                                               # vals = ground-truth concepts
 
 
 class Perc(nn.Module):
@@ -59,6 +59,15 @@ def eval_acc(model, feats, lab, bs=1024):
     model.train(); return correct / len(feats)
 
 
+@torch.no_grad()
+def predict(model, feats, bs=1024):                                      # per-instance concept probs + pred label
+    model.eval(); ps, pl = [], []
+    for i in range(0, len(feats), bs):
+        p = model(feats[i:i + bs].to(DEV))
+        ps.append(p.cpu()); pl.append(has_rep(p.argmax(-1)).long().cpu())
+    model.train(); return torch.cat(ps), torch.cat(pl)
+
+
 def loss_for(method, p, yb, K, M, loss_type="nll"):
     if method == "indecater":
         return indecater_loss(p, yb, K, has_rep, loss_type)
@@ -69,8 +78,8 @@ def run(method, V, n, dim, noise, K, M, epochs, seed, n_sets, bs, lr, logdir, lo
     set_seed(seed)
     g = torch.Generator().manual_seed(1234)
     E = torch.randn(V, dim, generator=g)                                 # fixed per-value embedding
-    xtr, ytr = make_data(V, n, n_sets, seed, dim, noise, E)
-    xte, yte = make_data(V, n, 4000, 9999, dim, noise, E)
+    xtr, ytr, _ = make_data(V, n, n_sets, seed, dim, noise, E)
+    xte, yte, vte = make_data(V, n, 4000, 9999, dim, noise, E)            # vte = ground-truth test concepts
     model = Perc(dim, V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
     logf = os.path.join(logdir, f"{method}_V{V}_K{K}_M{M}_seed{seed}.log"); open(logf, "w").close()
     step_times, best = [], 0.0
@@ -82,7 +91,13 @@ def run(method, V, n, dim, noise, K, M, epochs, seed, n_sets, bs, lr, logdir, lo
             loss = loss_for(method, p, yb, K, M, loss_type)
             opt.zero_grad(); loss.backward(); opt.step()
             torch.cuda.synchronize() if DEV == "cuda" else None; step_times.append(time.time() - t0)
-        acc = eval_acc(model, xte, yte); best = max(best, acc)
+        acc = eval_acc(model, xte, yte)
+        if acc > best:                                                   # best eval epoch: dump raw test preds
+            best = acc
+            cp, pl = predict(model, xte)
+            np.savez_compressed(logf[:-4] + "_preds.npz", concept_probs=cp.half().numpy(),
+                                pred_label=pl.numpy(), true_label=yte.numpy(),
+                                true_concepts=vte.numpy(), epoch=ep)
         with open(logf, "a") as f:
             f.write(f"epoch {ep}\tloss {float(loss):.4f}\teval_acc {acc:.4f}\tstep_ms {np.median(step_times)*1e3:.1f}\n")
     return best, float(np.median(step_times) * 1e3)                      # best acc, median step ms

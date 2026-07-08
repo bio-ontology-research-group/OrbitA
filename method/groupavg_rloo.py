@@ -297,6 +297,20 @@ def evaluate(model, x, y, n, balanced=False, V=NC, n_sets=10000, seed=999, bs=20
                 rep_rate=float(lab.float().mean())), P.numpy(), lab.numpy()
 
 
+@torch.no_grad()
+def predict_concepts(model, x, y, n, balanced=False, V=NC, n_sets=10000, seed=999, bs=2048,
+                     task_name="hasrep", world_label=has_rep):
+    """Additive per-instance dump: per-CONCEPT distributions + predicted/true labels + TRUE DIGITS,
+    for the SAME test sets evaluate() scores (regenerated deterministically from the same seed)."""
+    idx, lab = gen_sets_task(y, n, n_sets, seed, balanced, V, task_name, world_label)
+    CP, PL = [], []
+    for i in range(0, n_sets, bs):
+        p = probs(model, x[idx[i:i + bs]].to(DEV))
+        CP.append(p.cpu()); PL.append(world_label(p.argmax(-1)).long().cpu())
+    cp = torch.cat(CP); pl = torch.cat(PL)
+    return cp.half().numpy(), pl.numpy(), lab.numpy(), y[idx].numpy()
+
+
 def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0, anneal=False,
           V=NC, n_sets=30000, lr=1e-3, bs=128, task_name="hasrep", world_label=has_rep, exact_p1=None,
           xte=None, yte=None, eval_every=0, loss_type="nll", xval=None, yval=None):
@@ -386,7 +400,10 @@ def main():
                           xval=xval, yval=yval)
             r, P, lab = evaluate(model, xte, yte, args.n, balanced=args.balanced, V=args.V,
                                  task_name=args.task, world_label=world_label, exact_p1=exact_p1)
-            np.savez_compressed(os.path.join(preddir, f"{m}_seed{s}.npz"), p_hasrep=P, label=lab)
+            cp, pl, tl, tc = predict_concepts(model, xte, yte, args.n, balanced=args.balanced, V=args.V,
+                                              task_name=args.task, world_label=world_label)
+            np.savez_compressed(os.path.join(preddir, f"{m}_seed{s}.npz"), p_hasrep=P, label=lab,
+                                concept_probs=cp, pred_label=pl, true_label=tl, true_concepts=tc)
             summ[m].append(r)
     print(f"\n=== has-a-repeat n={args.n} beta={args.beta} | acc[0,1] up, ECE[0,1] down "
           f"(rep-rate {summ[methods[0]][0]['rep_rate']:.3f}) ===")

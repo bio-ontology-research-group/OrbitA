@@ -86,15 +86,25 @@ def eval_acc(model, imgs, idx, lab, bs=512):
     model.train(); return correct / len(idx)
 
 
+@torch.no_grad()
+def predict(model, imgs, idx, bs=512):                  # per-instance concept probs + pred label
+    model.eval(); ps, pl = [], []
+    for i in range(0, len(idx), bs):
+        p = probs(model, imgs[idx[i:i + bs]].to(DEV))
+        ps.append(p.cpu()); pl.append(sudoku_valid(p.argmax(-1)).long().cpu())
+    model.train(); return torch.cat(ps), torch.cat(pl)
+
+
 def run(method, K, M, epochs, seed, lr, bs, loss_type, imgs_tr, ytr, imgs_te, logf,
         n_sets, imgs_val, yval):
     set_seed(seed)
     tr_idx, tr_lab = gen_sudoku_sets(ytr, n_sets, seed)
     va_idx, va_lab = gen_sudoku_sets(yval, 4000, seed + 777)
     te_idx, te_lab = gen_sudoku_sets(imgs_te[1], 4000, 424242)                # imgs_te=(x,y)
-    xte = imgs_te[0]
+    xte, yte_pool = imgs_te[0], imgs_te[1]                                    # yte_pool: digit labels of test images
     model = CNN(V=V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
     open(logf, "w").close()
+    best_val = -1.0                                                          # for dumping preds at best-val epoch
     for ep in range(epochs):
         model.train(); perm = torch.randperm(n_sets)
         for i in range(0, n_sets, bs):
@@ -105,6 +115,12 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, imgs_tr, ytr, imgs_te, lo
             opt.zero_grad(); loss.backward(); opt.step()
         va = eval_acc(model, imgs_val, va_idx, va_lab)
         te = eval_acc(model, xte, te_idx, te_lab)
+        if va > best_val:                                                   # best-val epoch: dump raw test preds
+            best_val = va
+            cp, pl = predict(model, xte, te_idx)
+            np.savez_compressed(logf[:-4] + "_preds.npz", concept_probs=cp.half().numpy(),
+                                pred_label=pl.numpy(), true_label=te_lab.numpy(),
+                                true_concepts=yte_pool[te_idx].numpy(), epoch=ep)
         with open(logf, "a") as f:
             f.write(f"epoch {ep}\tloss {float(loss):.4f}\tval_acc {va:.4f}\ttest_acc {te:.4f}\n")
     # test at best-val epoch
