@@ -6,6 +6,11 @@ writing. `paper/main.tex.bak` holds the old version. Process: WRITINGPROCEDURE.m
 (discuss -> draft -> review); keep template + Background + Prop 1-3 statements + bib + table scaffolding,
 rewrite abstract/intro/contributions/method-narrative wholesale, update experiment numbers/baselines.
 
+## Method name
+**OrbitA** (orbit-averaging over the reward symmetry) -- provisional, FZ 2026-07-08. Always write with
+capital A ("OrbitA", never bare "Orbit") to stay distinct from NVIDIA Isaac ORBIT (crowded ML namespace;
+no method named OrbitA, so risk is dilution not clash). Define explicitly on first use.
+
 ## Spine (one-sentence claim)
 Orbit-averaging, a Rao-Blackwellization of the sampled NeSy gradient over the reward's symmetry group,
 is a more sample-efficient estimator than RLOO, IndeCateR, and NeSyDM under reasoning shortcuts, at no
