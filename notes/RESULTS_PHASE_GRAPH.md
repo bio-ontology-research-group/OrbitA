@@ -136,3 +136,19 @@ three**, completely so on the graph tasks. NeSyDM's rejection sampler (`reject_s
 at K>=32 COMPUTATIONALLY INFEASIBLE (2.5-3.5 h/cell for ~6 flat-at-chance epochs -> cancelled), itself a
 practicality mark against it. Sanity: diffusion path active (multi-term loss fluctuates; concept acc = chance
 on collapsed seeds), not a silent vanilla-RLOO no-op.
+
+## Concept accuracy (up-to-relabeling), final pass 2026-07-09
+Best global value-permutation (Hungarian) then accuracy; the reasoning-shortcut concept metric. Shows
+OrbitA recovers CONCEPTS (not just the label); baselines and NeSyDM collapse at the concept level too.
+Format: concept_acc / label_acc / #conv(>0.7 of 8), per (task, method), K-sweep.
+
+- **OrbitA**: has-a-repeat 0.85->0.98 concept (7-8/8); conn 0.67->0.75 (4-5/8); col3 0.77->0.995 (5-8/8).
+  Concept accuracy TRACKS label accuracy -> recovers the true concepts up to relabeling.
+- **RLOO / IndeCateR**: concept ~0.24-0.56 on graphs where they collapse (0-1/8); IndeCateR catches up on
+  col3 at K>=32 (concept 0.83->0.91). has-a-repeat both erratic.
+- **NeSyDM** (best-per-config): concept ~= CHANCE everywhere -- col3 K8 0.169, conn K8 0.201, hasrep 0.18-0.29;
+  label ~0.50, 0-1/8 converged. Collapses at concept AND label level.
+
+CAVEAT: final-pass graph label numbers differ from the original K-sweep (high seed variance; connectivity
+bistable at ~60% escape). Connectivity being re-run at 16 seeds (job 48456623) to tighten. Reconcile all
+table numbers to the final pass (predictions+checkpoints on disk) once conn-16 lands.
