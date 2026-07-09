@@ -154,7 +154,7 @@ def main():
 
     print(f"\nscanned {len(files)} files, {skipped} skipped (unparsed/missing fields)")
     print("concept accuracy is UP TO RELABELING (best global value-permutation)\n")
-    hdr = f"{'task':<8}{'method':<12}{'K':>4}{'seeds':>7}   {'concept_acc':>18}   {'label_acc':>16}"
+    hdr = f"{'task':<8}{'method':<12}{'K':>4}{'seeds':>7}   {'concept_acc':>18}   {'label_acc':>16}   {'#conv>0.7':>9}"
     print(hdr)
     print("-" * len(hdr))
     for key in sorted(groups):
@@ -163,8 +163,9 @@ def main():
         ca = np.array([r[0] for r in rows])
         la = np.array([r[1] for r in rows if r[1] is not None])
         ca_s = f"{ca.mean():.3f} +- {ca.std():.3f}"
+        nconv = int((la > 0.7).sum()) if len(la) else 0
         la_s = f"{la.mean():.3f} +- {la.std():.3f}" if len(la) else "n/a"
-        print(f"{task:<8}{method:<12}{K:>4}{len(rows):>7}   {ca_s:>18}   {la_s:>16}")
+        print(f"{task:<8}{method:<12}{K:>4}{len(rows):>7}   {ca_s:>18}   {la_s:>16}   {nconv}/{len(la):>2}")
 
 
 if __name__ == "__main__":
