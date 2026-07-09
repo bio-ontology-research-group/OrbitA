@@ -152,3 +152,34 @@ Format: concept_acc / label_acc / #conv(>0.7 of 8), per (task, method), K-sweep.
 CAVEAT: final-pass graph label numbers differ from the original K-sweep (high seed variance; connectivity
 bistable at ~60% escape). Connectivity being re-run at 16 seeds (job 48456623) to tighten. Reconcile all
 table numbers to the final pass (predictions+checkpoints on disk) once conn-16 lands.
+
+## FINAL 16-seed results of record (2026-07-09) -- reconcile paper tables to THESE
+All main estimators (orbit/rloo/indecater) at 16 seeds; format label_acc(#conv>0.7 of 16), concept in text.
+NeSyDM A/B at 8 seeds (collapses regardless of seed count).
+
+### Connectivity (S_6, #P-hard)
+| method | K=8 | K=16 | K=32 | K=64 |
+| orbit     | 0.651(5/16)  | 0.804(10/16) | 0.894(13/16) | 0.894(13/16) |
+| rloo      | 0.528(1/16)  | 0.498(0/16)  | 0.590(3/16)  | 0.590(3/16)  |
+| indecater | 0.497(0/16)  | 0.497(0/16)  | 0.497(0/16)  | 0.528(1/16)  |
+orbit concept: .567/.733/.871/.873. OrbitA dominates decisively; baselines ~fail. (16 seeds resolves the
+earlier 8-seed noise: orbit 13/16 at K>=32, clean.)
+
+### 3-Colorability (S_6, NP-hard)
+| method | K=8 | K=16 | K=32 | K=64 |
+| orbit     | 0.761(9/16)  | 0.855(12/16) | 0.887(13/16) | 0.971(16/16) |
+| rloo      | 0.532(1/16)  | 0.620(4/16)  | 0.738(8/16)  | 0.707(7/16)  |
+| indecater | 0.504(0/16)  | 0.590(3/16)  | 0.831(11/16) | 0.945(15/16) |
+orbit concept: .725/.839/.911/.995. OrbitA best at small K; IndeCateR CATCHES UP at K>=32 (honest nuance);
+RLOO trails throughout.
+
+### has-a-repeat (S_10) -- K in {4,8,16,64}
+| method | K=4 | K=8 | K=16 | K=64 |
+| orbit(rloo_orbit) | 0.906(14/16) | 0.883(13/16) | 0.978(16/16) | 0.978(16/16) |
+| rloo              | 0.603(4/16)  | 0.754(9/16)  | 0.793(10/16) | 0.917(14/16) |
+| indecater         | 0.617(4/16)  | 0.791(10/16) | 0.885(13/16) | 0.979(16/16) |
+orbit concept: .862/.816/.983/.984. OrbitA reliable at all K; baselines climb with K.
+
+### NeSyDM vs NeSyDM+OrbitA (8 seeds) -- ALL COLLAPSE
+conn/col3/hasrep, K=8,16: nesydm AND nesydm+orbU both label~0.50, concept near chance, 0/8 converged.
+orbit_ess=16 (H2 eliminated) -> limiter is H1. No orbit effect.
