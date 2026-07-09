@@ -65,3 +65,31 @@ collapses to identity, temper it / use uniform orbit weights; (3) test on the GR
 where standalone OrbitA wins clearest and NeSyDM collapses hardest (0/7). Also: ironclad sanity check that
 NeSyDM's diffusion/entropy loss terms are nonzero (add per-component logging) -> confirm NeSyDM != a
 silent vanilla-RLOO no-op. Optional extension, not a blocker for the standalone OrbitA story.
+
+## NeSyDM + OrbitA A/B result (2026-07-09) -- MEASURED negative, H1 confirmed
+Graft: orbit-average NeSyDM's score over S_V, UNIFORM weights (wts=1/M) so orbit_ess = M exactly.
+A/B array 48459536: task{repeat,conn,col3} x K{8,16} x arm{M=0, M=16 uniform} x 8 seeds.
+- orbit_ess = 16.0 on EVERY epoch/seed/cell -> H2 (softmax->identity collapse) PROVABLY ELIMINATED.
+- Still collapses: label ~0.50, 0/8 converged EVERY cell BOTH arms; concept acc near chance, no consistent
+  orbit effect (+-0.05, sign-flips = noise).
+- => Limiter is **H1**, measured: NeSyDM's masked-diffusion objective does not identify concepts under a
+  relabeling-symmetric reward; averaging the SCORE cannot reach a collapse that lives in the diffusion
+  objective. (Standalone RLOO+orbit works; NeSyDM+orbit does not -- the difference is NeSyDM's architecture.)
+Paper: Discussion limitation updated with this measured result.
+
+## Corrected framing: identifiability vs coupling (why NeSyDM works on addition, not here)
+Two DISTINCT couplings, do not conflate:
+- **Perception dependency**: is p(w|x) (concepts given INPUT alone) factorized? Separate/clear images -> yes,
+  factorized. Ambiguous perception disambiguated by structure -> coupled. (NeSyDM's diffusion axis, loosely.)
+- **Reward coupling**: is the label a JOINT function -> p(w|x,y) coupled? Present in addition AND our tasks.
+NeSyDM's diffusion is trained toward the LABEL-conditioned posterior p(w|x,y), so it engages the reward
+coupling (it does NOT "have nothing to model" on our tasks). The axis that separates addition (NeSyDM works)
+from our tasks (NeSyDM collapses) is **IDENTIFIABILITY**:
+- Addition: coupled + (weakly) IDENTIFIABLE (sum depends on actual values) -> NeSyDM converges.
+- Our tasks: coupled + UNIDENTIFIABLE (relabeling-symmetric reward) -> label-conditioned target spreads over
+  relabelings -> NeSyDM's denoising target flips -> collapse (H1). OrbitA is the piece that handles
+  unidentifiability.
+For a "both methods matter" task: UNIDENTIFIABLE (OrbitA needed) + RICH/multimodal coupling where factorized
+sampling is hard (NeSyDM's diffusion needed). Addition is identifiable+simple; our graph tasks are
+unidentifiable but coupling simple enough that factorized+OrbitA suffices. **Visual Latin square / Sudoku**
+= unidentifiable (digit relabel) + rich all-different coupling -> the testbed where the graft could pay off.
