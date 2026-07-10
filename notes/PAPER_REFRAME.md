@@ -93,3 +93,30 @@ For a "both methods matter" task: UNIDENTIFIABLE (OrbitA needed) + RICH/multimod
 sampling is hard (NeSyDM's diffusion needed). Addition is identifiable+simple; our graph tasks are
 unidentifiable but coupling simple enough that factorized+OrbitA suffices. **Visual Latin square / Sudoku**
 = unidentifiable (digit relabel) + rich all-different coupling -> the testbed where the graft could pay off.
+
+## Antagonism finding: OrbitA vs dependency-modeling are mutually exclusive regimes (2026-07-10)
+KEY REFRAME of the NeSyDM limitation -- from "we couldn't improve NeSyDM" to a principled statement.
+
+OrbitA and NeSyDM operate in DIFFERENT SPACES:
+- OrbitA lives in the QUOTIENT (relabeling-invariant): averages away everything the reward symmetry moves,
+  improves only the reward-relevant component. Benefit GROWS with |G|.
+- NeSyDM models the joint over ABSOLUTE concept values (denoises concept tokens in value space).
+
+Punchline: a large value-relabeling symmetry is EXACTLY what makes the absolute-value joint ILL-POSED.
+Under S_n-invariant reward, p(w|x,y) spreads equally over all n! relabelings -> no well-defined denoising
+target -> NeSyDM collapses (the H1 we measured). The condition OrbitA thrives on (big symmetry -> big
+within-orbit variance) is the one that dissolves NeSyDM's object of study. So a task CANNOT be strongly
+unidentifiable (OrbitA regime) AND have a well-posed absolute-value joint (NeSyDM regime) simultaneously.
+They are antagonistic BY CONSTRUCTION, not by our failure to engineer.
+
+Empirics confirm: NeSyDM works where (near-)identifiable (addition -- sum ties values to reality),
+collapses everywhere with large value-symmetry (has-a-repeat, graphs, Latin). No counterexample.
+
+LOOPHOLE / future work: antagonism is specific to modeling the joint over ABSOLUTE values. A method
+modeling dependencies in the QUOTIENT (relabeling-invariant relational structure -- which concepts share a
+value, not which value) could coexist with OrbitA. No standard baseline does this; it's the natural next
+step and matches the quotient/groupoid view of NeSy inference (HoTT line -- watch self-citation on anon
+submission). Flag as future work, don't chase.
+
+=> This is a BETTER paper story than a positive graft. Fold into Discussion as the principled NeSyDM
+limitation. Explains the measured collapse rather than just reporting it.
