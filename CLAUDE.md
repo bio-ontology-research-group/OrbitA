@@ -39,6 +39,14 @@ no title case, every claim cited or empirically supported). **References: STRICT
 version via **doi2bib** (resolving DOI); DBLP/proceedings if no DOI; arXiv only for unpublished. **If a
 reference can't be resolved, hand it to Fernando — never invent a citation.**
 
+**AAAI-27 submission rules: `paper/INSTRUCTIONS.txt`** (the Main Track CFP). Verify the paper against it
+before submission. Key hard limits: **≤7 pages of main content** (including all figures, tables, and the
+appendix), **max 9 pages total**, and **pages 8–9 are references only** — so the appendix must sit *before*
+`\bibliography`, not after. Also: reproducibility checklist is required; remove the `todonotes` package and
+all `\todo{}`/`\todoc{}` markers before submitting; anonymous submission (mind self-citations, e.g. the
+HoTT line); and there is a substantial **novelty check across overlapping-author submissions**, so keep
+this paper clearly distinct from the separate HoTT/`hott-nesy` paper.
+
 ## Running on ibex (Slurm) — read before submitting
 - **Use `uv` + a dedicated env, from `requirements.txt`.** Create the env ONCE in **home** (persists;
   `/ibex/user/zhapacfp/` scratch is purged periodically, taking any `.venv` there with it):
