@@ -313,10 +313,11 @@ def predict_concepts(model, x, y, n, balanced=False, V=NC, n_sets=10000, seed=99
 
 def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0, anneal=False,
           V=NC, n_sets=30000, lr=1e-3, bs=128, task_name="hasrep", world_label=has_rep, exact_p1=None,
-          xte=None, yte=None, eval_every=0, loss_type="nll", xval=None, yval=None):
+          xte=None, yte=None, eval_every=0, loss_type="nll", xval=None, yval=None, patience=0):
     set_seed(seed); model = CNN(V).to(DEV); opt = torch.optim.Adam(model.parameters(), lr=lr)
     idx, lab = gen_sets_task(y, n, n_sets, seed, balanced, V, task_name, world_label)
     logf = os.path.join(logdir, f"{method}_seed{seed}.log"); open(logf, "w").close()
+    best_val = -1.0; best_state = None; since = 0        # early stopping: select the best-val model
     for ep in range(epochs):
         cur_beta = beta * (1 - ep / max(epochs - 1, 1)) if anneal else beta   # linear decay to 0
         model.train(); perm = torch.randperm(n_sets); t0 = time.time(); tot = 0.0; nb = 0
@@ -353,11 +354,21 @@ def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0,
             rt, _, _ = evaluate(model, xte, yte, n, balanced=balanced, V=V,
                                 task_name=task_name, world_label=world_label, exact_p1=exact_p1)
             t_acc = rt["label_acc"]; model.train()
+            if v_acc is not None:                         # track best-val model for early stopping
+                if v_acc > best_val + 1e-4:
+                    best_val = v_acc; since = 0
+                    best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+                else:
+                    since += 1
         with open(logf, "a") as f:
             f.write(f"epoch {ep}\tloss {tot / nb:.5f}\tgrad_std {gsd:.4e}\tcos_mean {cos_mean:.4f}"
                     + (f"\tval_acc {v_acc:.4f}" if v_acc is not None else "")
                     + (f"\ttest_acc {t_acc:.4f}" if t_acc is not None else "")
                     + f"\ttime_s {time.time() - t0:.1f}\n")
+        if patience and since >= patience:                # stop after patience epochs w/o val gain
+            break
+    if best_state is not None:                            # report/evaluate the best-val model, not the last
+        model.load_state_dict(best_state)
     model.eval(); return model
 
 
@@ -376,6 +387,8 @@ def main():
     ap.add_argument("--loss", default="nll", choices=["nll","linear"], help="objective for samplers")
     ap.add_argument("--eval_every", type=int, default=5, help="held-out eval every N epochs (learning curve; default-on so every run logs its training evolution)")
     ap.add_argument("--outdir", default="runs_orbit")
+    ap.add_argument("--seed", type=int, default=-1, help="single seed for Slurm arrays; -1 = loop over --seeds")
+    ap.add_argument("--patience", type=int, default=0, help="early-stopping patience on val (0 = off, run full --epochs)")
     args = ap.parse_args()
     world_label, exact_p1 = TASKS[args.task]
     tag = (f"{args.task}_" if args.task != "hasrep" else "") + \
@@ -391,13 +404,14 @@ def main():
     xval, yval = xtr[50000:], ytr[50000:]; xtr, ytr = xtr[:50000], ytr[:50000]   # held-out val pool
     methods = args.methods.split(",")
     summ = {m: [] for m in methods}
-    for s in range(args.seeds):
+    seed_list = [args.seed] if args.seed >= 0 else list(range(args.seeds))
+    for s in seed_list:
         for m in methods:
             model = train(m, xtr, ytr, args.n, args.epochs, s, args.K, args.M, logdir,
                           balanced=args.balanced, beta=args.beta, anneal=args.anneal, V=args.V,
                           n_sets=args.n_sets, lr=args.lr, task_name=args.task, world_label=world_label, exact_p1=exact_p1,
                           xte=xte, yte=yte, eval_every=args.eval_every, loss_type=args.loss,
-                          xval=xval, yval=yval)
+                          xval=xval, yval=yval, patience=args.patience)
             r, P, lab = evaluate(model, xte, yte, args.n, balanced=args.balanced, V=args.V,
                                  task_name=args.task, world_label=world_label, exact_p1=exact_p1)
             cp, pl, tl, tc = predict_concepts(model, xte, yte, args.n, balanced=args.balanced, V=args.V,
