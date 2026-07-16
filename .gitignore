@@ -9,5 +9,8 @@ resources/*.pdf
 report.html
 report-slides.html
 
+# local planning / future-work notes — keep local only
+TODO.md
+
 # nested Overleaf paper repo — tracked separately, never swept into the project repo
 paper/

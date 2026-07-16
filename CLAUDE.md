@@ -43,7 +43,7 @@ reference can't be resolved, hand it to Fernando — never invent a citation.**
 before submission. Key hard limits: **≤7 pages of main content** (including all figures, tables, and the
 appendix), **max 9 pages total**, and **pages 8–9 are references only** — so the appendix must sit *before*
 `\bibliography`, not after. Also: reproducibility checklist is required; remove the `todonotes` package and
-all `\todo{}`/`\todoc{}` markers before submitting; anonymous submission (mind self-citations, e.g. the
+all `\todo{}`/`\todoai{}` markers before submitting; anonymous submission (mind self-citations, e.g. the
 HoTT line); and there is a substantial **novelty check across overlapping-author submissions**, so keep
 this paper clearly distinct from the separate HoTT/`hott-nesy` paper.
 

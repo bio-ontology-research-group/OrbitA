@@ -9,8 +9,6 @@ version = "git#v4.29.1"
 [[lean_lib]]
 name = "OrbitRB"
 
-[[lean_lib]]
-name = "CollapseTrap"
 
 [[lean_lib]]
 name = "OrbitCost"

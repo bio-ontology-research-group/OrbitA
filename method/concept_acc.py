@@ -102,6 +102,15 @@ def load_preds(path):
 _GRAPH_RE = re.compile(
     r"(?P<task>conn|col3)_(?P<method>orbit|rloo|indecater)_K(?P<K>\d+)_.*?seed(?P<seed>\d+)_preds\.npz$")
 _ORBIT_RE = re.compile(r"(?P<method>rloo_orbit|rloo|indecater|exact)_seed(?P<seed>\d+)\.npz$")
+# tasks_nesydm:  runs_*/{task}_lr{lr}_K{K}[_M{M}{u|s}]_seed{s}_preds.npz
+#   task in {repeat->hasrep, conn, col3, latin}; optional orbit tag _M{M}{u|s}
+#   method = nesydm (M absent or 0) | nesydm+orbU (uniform) | nesydm+orbS (softmax)
+_NESYDM_RE = re.compile(
+    r"(?P<task>repeat|conn|col3|latin\d*)_lr[0-9eE.+-]+_K(?P<K>\d+)(?:_M(?P<M>\d+)(?P<w>[us]?))?"
+    r"_seed(?P<seed>\d+)_preds\.npz$")
+# latin_train (standalone): runs_latin/latin[n]_{method}_K{K}_seed{s}_preds.npz (n absent => order 4)
+_LATIN_RE = re.compile(
+    r"latin(?P<n>\d*)_(?P<method>rloo|orbita|indecater)_K(?P<K>\d+)_seed(?P<seed>\d+)_preds\.npz$")
 
 
 def parse_meta(path):
@@ -109,6 +118,19 @@ def parse_meta(path):
     m = _GRAPH_RE.search(base)
     if m:
         return m.group("task"), m.group("method"), int(m.group("K")), int(m.group("seed"))
+    m = _LATIN_RE.search(base)
+    if m:
+        task = "latin" + (m.group("n") or "")            # latin (n=4) | latin5 | latin6
+        return task, m.group("method"), int(m.group("K")), int(m.group("seed"))
+    m = _NESYDM_RE.search(base)
+    if m:
+        task = "hasrep" if m.group("task") == "repeat" else m.group("task")
+        M = m.group("M")
+        if M is None or M == "0":
+            method = "nesydm"
+        else:
+            method = "nesydm+orbU" if m.group("w") == "u" else "nesydm+orbS"
+        return task, method, int(m.group("K")), int(m.group("seed"))
     m = _ORBIT_RE.search(base)
     if m:
         # K + task come from the parent tag dir, e.g. .../n4_K8_M16_bal/preds/rloo_seed0.npz
