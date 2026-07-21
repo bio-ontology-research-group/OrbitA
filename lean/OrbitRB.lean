@@ -12,8 +12,7 @@
     vanilla     V(w) = r(w)·s(w)
     orbit (RB)  O(w) = r(w)·s̄(w),  s̄(w) = (Σ_{orbit} q·s)/(Σ_{orbit} q)  =  E[s | orbit].
 
-  Only the orbit-regrouping infrastructure is reused from the HoTT-NeSy groupoid-cardinality
-  development; everything else (the RB propositions) is new.
+  The development is self-contained: it reuses only standard group-action lemmas from Mathlib.
 -/
 import Mathlib.GroupTheory.GroupAction.Quotient
 import Mathlib.Algebra.Field.Rat

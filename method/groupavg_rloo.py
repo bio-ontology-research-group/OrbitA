@@ -27,7 +27,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-MNIST_ROOT = os.environ.get("MNIST_ROOT", os.path.expanduser("~/.cache/hott-nesy/mnist"))
+MNIST_ROOT = os.environ.get("MNIST_ROOT", os.path.expanduser("~/.cache/orbita/mnist"))
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 NC = 10       # MNIST digit classes; V (used value support) <= NC is the symmetry-size knob
 
@@ -191,12 +191,21 @@ def gen_sets_task(y, n, n_sets, seed, balanced, V, task_name, world_label):
     return idx, world_label(y[idx]).long()
 
 
+ORBIT_STAB_A = None   # connsub control: reward is invariant only under S_A x S_{V-A}, not full S_V; when set
+                      # to A, restrict the sampled orbit to permutations fixing the terminal set {0..A-1}.
+
+
 def _score(p, w, M):
     """Vanilla (M=0) log-prob score or orbit-averaged (M>0) Rao-Blackwell score. Returns [B,K]."""
     if M == 0:
         return world_logq(p, w)
     dev = w.device; V = p.shape[-1]
-    perms = torch.stack([torch.randperm(V, device=dev) for _ in range(M)])  # [M,V]
+    A = ORBIT_STAB_A
+    if A is not None and 0 < A < V:                       # orbit = S_A x S_{V-A} (permute terminals and
+        perms = torch.stack([torch.cat([torch.randperm(A, device=dev),      # non-terminals separately)
+                                        A + torch.randperm(V - A, device=dev)]) for _ in range(M)])
+    else:
+        perms = torch.stack([torch.randperm(V, device=dev) for _ in range(M)])  # [M,V] full S_V
     perms[0] = torch.arange(V, device=dev)                # anchor identity
     wr = perms[:, w].permute(1, 2, 0, 3).contiguous()     # [B,K,M,n]
     logq_r = world_logq_multi(p, wr)                      # [B,K,M]

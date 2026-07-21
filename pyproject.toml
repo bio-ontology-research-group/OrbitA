@@ -1,7 +1,7 @@
 [project]
-name = "hott-nesy-learning"
+name = "orbita"
 version = "0.1.0"
-description = "Learning-time orbit-averaging / homotopy-cardinality experiments (NeSy)"
+description = "OrbitA: orbit-averaged gradients for neuro-symbolic learning under reward symmetry"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "torch==2.5.1",
