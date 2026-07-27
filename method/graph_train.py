@@ -12,7 +12,7 @@ CONNECTED (every node reachable from every other). phi is invariant under S_V VE
 This is the pipeline-validation build; colorability (NP-hard per-world solve) is the follow-up that adds
 the expensive-per-world property. Reuses groupavg_rloo CNN + estimators; proper val/test.
 """
-import argparse, os, random, re
+import argparse, os, random, re, itertools
 import time
 import numpy as np
 import torch
@@ -37,6 +37,75 @@ def connected(w):                                        # w[...,2m] node-ids in
         R = (R @ R > 0).float()
     conn = (R.sum(-1) == V).all(-1)                      # every node reaches all V
     return conn.reshape(lead)
+
+
+# ---- Hamiltonicity: does the induced graph have a Hamiltonian cycle? Globally-coupled (like connectivity,
+# so large within-orbit variance) AND NP-hard per world (the expensive-program candidate for the cost axis).
+# S_V-invariant. Checked by Held-Karp bitmask DP (O(2^V V^2), memory-safe), which scales to V=10 where the
+# (V-1)!/2 cycle enumeration would not; a real SAT/CSP solver is the intended per-world program at scale.
+def has_hamiltonian_cycle(w):                            # w[...,2m] node-ids -> bool[...]
+    lead = w.shape[:-1]
+    e = w.reshape(-1, M_EDGES, 2); N = e.shape[0]; dev = w.device
+    A = torch.zeros(N, V, V, device=dev)
+    ix = torch.arange(N, device=dev).unsqueeze(1)
+    u, vv = e[..., 0], e[..., 1]
+    A[ix, u, vv] = 1.0; A[ix, vv, u] = 1.0
+    adj = A > 0                                          # [N,V,V] bool (undirected, no self-loops used)
+    FULL = (1 << V) - 1
+    # dp[:,S,j] = a simple path from vertex 0 covering exactly the vertex set S and ending at j (0,j in S)
+    dp = torch.zeros(N, 1 << V, V, dtype=torch.bool, device=dev)
+    dp[:, 1, 0] = True                                   # base: subset {0}, ends at 0
+    for S in range(1, 1 << V):
+        if not (S & 1):                                  # every Hamiltonian path here starts at vertex 0
+            continue
+        for j in range(1, V):                            # paths end at j != 0
+            if not (S >> j) & 1:
+                continue
+            prev = S ^ (1 << j)                          # subset before adding j
+            dp[:, S, j] = (dp[:, prev, :] & adj[:, :, j]).any(-1)
+    ham = (dp[:, FULL, 1:] & adj[:, 1:, 0]).any(-1)      # close the cycle j->0 for some j
+    return ham.reshape(lead)
+
+def _is_ham_py(edges, V):                                # backtracking Hamiltonian-cycle check (dataset gen)
+    adj = [[False] * V for _ in range(V)]
+    for a, b in edges: adj[a][b] = adj[b][a] = True
+    used = [False] * V; used[0] = True; path = [0]
+    def dfs(x):
+        if len(path) == V: return adj[x][0]
+        for y in range(V):
+            if not used[y] and adj[x][y]:
+                used[y] = True; path.append(y)
+                if dfs(y): return True
+                path.pop(); used[y] = False
+        return False
+    return dfs(0)
+
+def gen_ham_sets(ypool, n_sets, seed):
+    """Balanced Hamiltonian/non-Hamiltonian graphs (rejection-sampled negatives keep the property global)."""
+    rng = random.Random(seed)
+    by_digit = [(ypool == d).nonzero().flatten() for d in range(V)]
+    n = 2 * M_EDGES
+    idx = torch.zeros(n_sets, n, dtype=torch.long); lab = torch.zeros(n_sets, dtype=torch.long)
+    for j in range(n_sets):
+        if rng.random() < 0.5:                           # HAMILTONIAN: random cycle + extra edges
+            perm = list(range(V)); rng.shuffle(perm)
+            edges = [(perm[i], perm[(i + 1) % V]) for i in range(V)]
+            while len(edges) < M_EDGES:
+                a, b = rng.randrange(V), rng.randrange(V)
+                if a != b: edges.append((a, b))
+            lab[j] = 1
+        else:                                            # NON-HAMILTONIAN: random edges, reject if Ham
+            while True:
+                edges = []
+                while len(edges) < M_EDGES:
+                    a, b = rng.randrange(V), rng.randrange(V)
+                    if a != b: edges.append((a, b))
+                if not _is_ham_py(edges, V): break
+            lab[j] = 0
+        flat = [x for e in edges for x in e]
+        for c, d in enumerate(flat):
+            pool = by_digit[d]; idx[j, c] = pool[rng.randrange(len(pool))]
+    return idx, lab
 
 
 _COLORINGS = None
@@ -311,7 +380,9 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
             b = tr_idx[perm[i:i + bs]]; yb = tr_lab[perm[i:i + bs]].to(DEV)
             p = probs(model, xtr[b].to(DEV))
             loss = indecater_loss(p, yb, K, reward_fn, loss_type) if method == "indecater" \
-                else rloo_loss(p, yb, K, M if method == "orbit" else 0, reward_fn, loss_type)
+                else rloo_loss(p, yb, K, M if method in ("orbit", "orbitpin", "orbitcanon") else 0,
+                               reward_fn, loss_type,
+                               mode={"orbitpin": "pin", "orbitcanon": "canon"}.get(method, "avg"))
             if beta > 0:                                  # entropy stabilizer (Prop 4: removes collapse traps)
                 H = -(p * p.clamp_min(1e-12).log()).sum(-1).mean()
                 loss = loss - beta * H
@@ -341,7 +412,8 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--method", default="orbit", choices=["rloo", "indecater", "orbit"])
+    ap.add_argument("--method", default="orbit",
+                    choices=["rloo", "indecater", "orbit", "orbitpin", "orbitcanon"])
     ap.add_argument("--K", type=int, default=8); ap.add_argument("--M", type=int, default=16)
     ap.add_argument("--epochs", type=int, default=1000); ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--patience", type=int, default=120)
@@ -349,8 +421,9 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--bs", type=int, default=128)
     ap.add_argument("--loss", default="nll", choices=["nll", "linear"])
     ap.add_argument("--n_sets", type=int, default=8000); ap.add_argument("--outdir", default="runs_graph")
+    ap.add_argument("--misspec_G", action="store_true", help="OrbitA averages over full S_V (overgroup) on connsub: misspecification test")
     ap.add_argument("--beta", type=float, default=0.0, help="entropy stabilizer coefficient")
-    ap.add_argument("--task", default="conn", choices=["conn", "col3", "reach", "bip", "connsub"],
+    ap.add_argument("--task", default="conn", choices=["conn", "col3", "reach", "bip", "connsub", "ham"],
                     help="conn=connectivity, col3=3-colorability, reach=diameter<=L, bip=bipartiteness, "
                          "connsub=A-terminal connectivity (symmetry-isolation control)")
     ap.add_argument("--V", type=int, default=6, help="number of graph nodes (symmetry group S_V)")
@@ -361,10 +434,12 @@ def main():
     os.makedirs(args.outdir, exist_ok=True)
     global V, M_EDGES
     V, M_EDGES = args.V, args.m_edges                        # parameterize node/edge count (V-sweep)
-    groupavg_rloo.ORBIT_STAB_A = args.A if args.task == "connsub" else None   # OrbitA orbit = S_A x S_{V-A}
-    reward_fn = {"conn": connected, "col3": is_3colorable, "bip": is_2colorable,
+    # OrbitA orbit = S_A x S_{V-A} for connsub; --misspec_G forces the full S_V overgroup (not a reward
+    # symmetry of connsub), which breaks orbit-constancy and biases the estimator: the misspecification test.
+    groupavg_rloo.ORBIT_STAB_A = (args.A if (args.task == "connsub" and not args.misspec_G) else None)
+    reward_fn = {"conn": connected, "col3": is_3colorable, "bip": is_2colorable, "ham": has_hamiltonian_cycle,
                  "reach": reachable_within_factory(args.L), "connsub": connsub_factory(args.A)}[args.task]
-    gen_fn = {"conn": gen_conn_sets, "col3": gen_color_sets, "bip": gen_2col_sets,
+    gen_fn = {"conn": gen_conn_sets, "col3": gen_color_sets, "bip": gen_2col_sets, "ham": gen_ham_sets,
               "reach": gen_reach_factory(args.L), "connsub": gen_connsub_factory(args.A)}[args.task]
     xtr, ytr = load(True); xte, yte = load(False)
     xval, yval = xtr[50000:], ytr[50000:]; xtr, ytr = xtr[:50000], ytr[:50000]
