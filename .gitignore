@@ -14,13 +14,8 @@ TODO.md
 
 # nested Overleaf paper repo — tracked separately, never swept into the project repo
 paper/
-CLAUDE.md
-LEARNING_PLAN.md
 notes/
-.claude/
-REVIEWER_INSTRUCTIONS.md
 method/local_runs/
-*.slurm
 method/run_*.sh
 method/*_sweep.sh
 archive/
