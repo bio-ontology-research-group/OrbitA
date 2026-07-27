@@ -19,7 +19,7 @@ LEARNING_PLAN.md
 notes/
 .claude/
 REVIEWER_INSTRUCTIONS.md
-method/ibex/
+method/local_runs/
 *.slurm
 method/run_*.sh
 method/*_sweep.sh

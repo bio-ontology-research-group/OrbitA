@@ -9,7 +9,7 @@ the reward symmetry, not a config bug -> the cleanest control for C1.
 Mirrors mnistop.py's train/eval but writes concept-acc (w_acc_avg) + label-acc per epoch to a FILE
 (the harness only logs to wandb; hygiene needs it on disk).
 
-Run (workstation):
+Run (GPU machine):
   CUDA_VISIBLE_DEVICES=0 uv run python -m expressive.experiments.mnist_op.phase3_control_add --op sum --N 1 --epochs 12 --use_wandb False
   CUDA_VISIBLE_DEVICES=1 uv run python -m expressive.experiments.mnist_op.phase3_control_add --op sum --N 2 --epochs 12 --use_wandb False
 """

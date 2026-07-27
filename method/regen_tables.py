@@ -5,7 +5,7 @@ reported numbers and the headline escape metric internally consistent and tracea
 Test accuracy per seed = (pred_label == true_label) from the best-val `*_preds.npz`. escape = fraction of
 seeds with acc > 0.7. Read-only; prints a LaTeX-ready table and flags any missing cells.
 
-Usage (run from the method/ dir on ibex, where the runs_* live):
+Usage (run from the method/ dir where the runs_* live):
   python regen_tables.py
 """
 import glob, os, re, collections

@@ -8,7 +8,7 @@ hides. Two regimes:
     256*B, IndeCateR-K256 makes 256*n*V*B: the call-count ratios (tab:ham) become wall-clock ratios, and the
     absolute gap grows with V because Held-Karp is O(2^V V^2).
 Sweep V in {8,10,12,14}. Batch B=128 instances/step. Save per-V results incrementally (json + log) so a
-partial run is usable. Meant to run unattended on the workstation.
+partial run is usable. Meant to run unattended on a GPU machine.
 """
 import time, json, os, argparse
 import numpy as np

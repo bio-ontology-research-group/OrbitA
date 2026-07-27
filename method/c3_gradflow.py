@@ -13,7 +13,7 @@ the vanilla cloud spreads along axis 2 (high variance, poorly aligned), the orbi
 Saves c3_gradflow.npz with, per seed s: gstar_seed{s} [1,2], vanilla_seed{s} [T,2], orbit_seed{s} [T,2],
 plus e1/e2 diagnostics. Also prints grad_diag cosines (T=12, matching c3_diag) to confirm ~0.09 / ~0.48.
 
-Run on the workstation: uv run --project .. python c3_gradflow.py
+Run on a GPU machine: uv run --project .. python c3_gradflow.py
 """
 import numpy as np
 import torch

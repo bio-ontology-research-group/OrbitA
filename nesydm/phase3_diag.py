@@ -13,7 +13,7 @@ Two hypotheses (see notes/PHASE3_NESYDM.md):
 This instruments the SAME model/problem/eval as orbit_nesydm.py but writes ALL diagnostics to disk
 per epoch (hygiene) so the failure is inspectable without re-running.
 
-Run (workstation, one GPU each):
+Run (GPU machine, one GPU each):
   CUDA_VISIBLE_DEVICES=0 uv run python -m expressive.experiments.mnist_op.phase3_diag --N 4 --epochs 12 --orbit_M 0
   CUDA_VISIBLE_DEVICES=1 uv run python -m expressive.experiments.mnist_op.phase3_diag --N 4 --epochs 12 --orbit_M 16
 """

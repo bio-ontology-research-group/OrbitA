@@ -17,7 +17,7 @@ so the ratio reflects the task's symmetry structure, not any one method's traini
 worlds come from the SAME balanced generators used in training (fed a synthetic label pool, so no MNIST).
 
 Logs -> <out>/varratio.log ; raw per-(task,acc) arrays -> <out>/varratio.npz ; summary -> <out>/varratio.json.
-Run on a remote (workstation/ibex). CPU-only, seconds per config.
+Run on a remote machine. CPU-only, seconds per config.
 """
 import os, sys, json, argparse, math
 import numpy as np
