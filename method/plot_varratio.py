@@ -7,13 +7,18 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+# Rendered at column width (~3.35in), so the figure is generated at that size with true-size fonts
+# (previously a 7in figure scaled to ~48%, halving all text). rh#25 (regenerate at final size).
+plt.rcParams.update({"font.size": 6.5, "axes.labelsize": 6.5, "xtick.labelsize": 5.5,
+                     "ytick.labelsize": 5.5, "axes.titlesize": 7})
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--json", default="runs_varratio_norm/varratio.json")
 ap.add_argument("--out", default="varratio.pdf")
 args = ap.parse_args()
 d = json.load(open(args.json))
 
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.0, 2.9))
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(3.4, 1.38))
 
 # panel (a): vanilla RLOO variance Var[V] vs orbit-averaged variance Var[O] on the flagship task;
 # the shaded gap between them is what orbit-averaging removes (Var[V]-Var[O] = within-orbit variance).
@@ -25,19 +30,11 @@ vO = [r["var_btw"] for r in rows]          # Var[O]  -- orbit-averaged gradient 
 ax1.fill_between(t, vO, vV, color="#f4a582", alpha=0.55, lw=0, label="removed by orbit-averaging")
 ax1.plot(t, vV, "-", color="#b2182b", marker="s", ms=4, lw=1.6, label=r"vanilla RLOO  $\mathrm{Var}[V]$")
 ax1.plot(t, vO, "-", color="#2166ac", marker="o", ms=4, lw=1.6, label=r"orbit-averaged  $\mathrm{Var}[O]$")
-_bb = dict(boxstyle="round,pad=0.25", fc="white", ec="none", alpha=0.85)
-_ar = lambda c: dict(arrowstyle="->", color=c, lw=1.0)
-ax1.annotate("vanilla RLOO ${\\approx}6{\\times}$ noisier\nat the start: stalls at chance",
-             xy=(0.1, 12.3), xytext=(0.145, 8.7), fontsize=6.2, ha="left", va="center",
-             bbox=_bb, arrowprops=_ar("#b2182b"))
-ax1.annotate("curves meet only once perception\nsharpens — which RLOO reaches\nonly at far higher sample cost",
-             xy=(0.47, 10.4), xytext=(0.25, 3.4), fontsize=6.2, ha="left", va="center",
-             bbox=_bb, arrowprops=_ar("#444444"))
-ax1.set_xlabel("perception sharpness $t$ (0=uniform, 1=certain)")
+ax1.set_xlabel("perception sharpness $t$")
 ax1.set_ylabel("gradient variance")
-ax1.set_title(r"(a) connectivity $V{=}10$", fontsize=9)
+ax1.set_title(r"(a) connectivity $V{=}10$")
 ax1.set_ylim(0, 14)
-ax1.legend(fontsize=6.0, loc="upper right", framealpha=0.9)
+ax1.legend(fontsize=4.6, loc="upper right", framealpha=0.9)
 
 # panel (b): reduction W = Var[V]-Var[O] vs t, colored BY GROUP SIZE. Rewards sharing a group (same V)
 # coincide (within-orbit variance is program-independent at fixed |G|); the bands rise with |G| (the scaling).
@@ -51,10 +48,10 @@ SHOW = [("hasrep",  "has-a-repeat ($V{=}10$, $n{=}4$)", "#000000", "o", "-"),
 for key, lab, col, mk, ls in SHOW:
     rw = sorted(d[key]["rows"], key=lambda r: r["acc"])
     ax2.plot([r["acc"] for r in rw], [r["W"] for r in rw], ls, color=col, marker=mk, ms=4, lw=1.4, label=lab)
-ax2.set_xlabel("perception sharpness $t$ (0=uniform, 1=certain)")
-ax2.set_ylabel(r"variance removed  $\mathrm{Var}[V]-\mathrm{Var}[O]$")
-ax2.set_title(r"(b) $|G|$-scaling (same $|G|$ coincides)", fontsize=9)
-ax2.legend(fontsize=5.8, loc="upper right", framealpha=0.9, ncol=1)
+ax2.set_xlabel("perception sharpness $t$")
+ax2.set_ylabel(r"variance removed")
+ax2.set_title(r"(b) $|G|$-scaling")
+ax2.legend(fontsize=4.0, loc="upper right", framealpha=0.9, ncol=1, handlelength=1.2)
 
 for ax in (ax1, ax2):
     ax.grid(alpha=0.3, lw=0.5)
