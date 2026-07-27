@@ -65,6 +65,58 @@ def cell(glob_tmpl, K):
     return dict(mean=mean, sd=sd, esc=esc, n=n)
 
 
+def concept_acc(glob_tmpl, K, V):
+    """concept accuracy up to the best global value-permutation, mean over seeds (Hungarian)."""
+    try:
+        from scipy.optimize import linear_sum_assignment
+    except Exception:
+        return None
+    files = sorted(glob.glob(glob_tmpl.format(K=K)))
+    seen, accs = set(), []
+    for f in files:
+        s = seed_of(f)
+        if s in seen: continue
+        seen.add(s)
+        try:
+            d = np.load(f)
+        except Exception:
+            continue
+        if 'concept_probs' not in d.files or 'true_concepts' not in d.files: continue
+        pred = np.asarray(d['concept_probs']).argmax(-1).ravel().astype(int)
+        true = np.asarray(d['true_concepts']).ravel().astype(int)
+        C = np.zeros((V, V)); np.add.at(C, (pred, true), 1)
+        r, c = linear_sum_assignment(-C)
+        accs.append(C[r, c].sum() / max(C.sum(), 1))
+    return float(np.mean(accs)) if accs else None
+
+
+def general_mode(glob_pat, V):
+    """Aggregate an arbitrary run set (label mean/SD/escape + concept acc). For reproduce.sh: run one
+    config, point this at its *_preds.npz, and compare to the corresponding paper cell."""
+    files = sorted(glob.glob(glob_pat))
+    seen = {}
+    for f in files:
+        s = seed_of(f)
+        if s in seen: continue
+        a = label_acc(f)
+        if a is not None: seen[s] = a
+    la = list(seen.values())
+    if not la:
+        print(f'no *_preds.npz matched: {glob_pat}'); return
+    n = len(la); mean = sum(la) / n
+    sd = (sum((x - mean) ** 2 for x in la) / n) ** 0.5
+    esc = sum(1 for x in la if x > 0.7)
+    ca = concept_acc(glob_pat, 0, V) if V else None
+    print(f'{glob_pat}')
+    print(f'  label acc: {mean:.3f} +/- {sd:.3f}   escape: {esc}/{n}' +
+          (f'   concept(up-to-relabel): {ca:.3f}' if ca is not None else ''))
+
+
+import sys
+if len(sys.argv) > 1:                                     # general mode: python regen_tables.py <glob> [V]
+    general_mode(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 0)
+    raise SystemExit
+
 missing = []
 for table in ['vsweep', 'reach']:
     print(f'\n===== tab:{table} =====')

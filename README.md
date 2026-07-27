@@ -26,7 +26,8 @@ requirements.txt / pyproject.toml / uv.lock   pinned environment
 reproduce.sh     end-to-end driver for the headline experiments
 ```
 
-The NeSyDM baseline uses the released `neurosymbolic-diffusion` codebase with a thin task adapter.
+The NeSyDM baseline is reproduced from the public NeSyDM codebase plus a thin task adapter and the orbit
+graft; the minimal files and instructions are in `nesydm/` (see `nesydm/README.md`).
 
 ## Setup
 
