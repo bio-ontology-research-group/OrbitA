@@ -14,8 +14,11 @@ uv pip install -r ../requirements.txt
 SEEDS="${SEEDS:-16}"   # override with SEEDS=3 for a quick smoke run
 
 # 2. has-a-repeat (G = S_10, local task) ------------------------------------
-uv run groupavg_rloo.py --task hasrep --V 10 --balanced \
-    --methods rloo,indecater,rloo_orbit --K 8 --seeds "$SEEDS" --loss nll
+# NB: groupavg_rloo.py defaults to epochs=6, patience=0 (off) for quick smoke; the paper protocol is
+# 1000 epochs with patience-120 early stopping, n=4 digits. Pass them explicitly so this reproduces.
+uv run groupavg_rloo.py --task hasrep --V 10 --n 4 --balanced \
+    --methods rloo,indecater,rloo_orbit --K 8 --seeds "$SEEDS" --loss nll \
+    --epochs 1000 --patience 120
 
 # 3. Symmetry-size sweep on connectivity (G = S_V, |G| = V!) -----------------
 for V in 6 8 10; do
@@ -39,5 +42,13 @@ for A in 5 7 9 10; do
   done
 done
 
+# 6. Aggregate saved predictions into the tables ----------------------------
+# tab:vsweep / tab:reach (mean, SD, escape fraction) and the concept-accuracy table are computed FROM the
+# saved *_preds.npz, never from stdout. regen_tables.py reads the run dirs by an explicit provenance map.
+uv run regen_tables.py    # -> tab:vsweep, tab:reach (label accuracy + escape fraction)
+uv run concept_acc.py     # -> concept accuracy up to relabeling (tab:concept)
+
 echo
-echo "Done. Predictions and logs are under method/runs_*/; compute metrics with concept_acc.py."
+echo "Done. This single-machine driver runs a representative subset. For the FULL grid behind the paper"
+echo "tables (all K in {8..256}, all methods, all tasks x 16 seeds), submit the Slurm arrays in method/"
+echo "(stage2_graph.slurm etc.) on a cluster, then re-run regen_tables.py / concept_acc.py to aggregate."
