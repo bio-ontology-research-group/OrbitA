@@ -63,8 +63,8 @@ def exact_orbit_avg(p, w, G, V):
 def snis_avg(p, w, M, V, gen):
     """One deployed SNIS estimate O_M[B,n,V] over M relabelings (perms[0]=identity, as _score).
     Also returns the effective sample size of the self-normalized weights, ess[B] in [1,M]:
-    ess=M => uniform weights (genuine averaging over the M draws); ess->1 => one relabeling
-    dominates (belief-weighted selection / canonicalization, not averaging)."""
+    ess=M => uniform weights (genuine averaging over the M draws); ess->1 => the weights
+    concentrate on one relabeling."""
     B, n = w.shape
     rows = [torch.arange(V, device=DEV)]
     rows += [torch.randperm(V, device=DEV, generator=gen) for _ in range(M - 1)]
@@ -122,7 +122,7 @@ def main():
         print(m); logf.write(m + "\n"); logf.flush()
 
     # Sweep perception sharpness so ESS is seen as a function of how peaked the belief is:
-    # low t (near-uniform, early training) -> is it still averaging? high t (peaked, late) -> selection?
+    # low t (near-uniform, early training) -> is it still averaging? high t (peaked, late) -> concentrated?
     t_list = [args.t] if args.t is not None else [0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.9]
     log(f"P1.4 finite-M SNIS bias + ESS | N={args.N} R={args.R} t={t_list} seed={args.seed} dev={DEV}")
     tasks = [(5, 6, [1, 2, 4, 8, 16, 32, 64, 120]),

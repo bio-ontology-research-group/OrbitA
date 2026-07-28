@@ -2,14 +2,15 @@
 
 For a belief p (concept_probs [N,n,V]) we sample worlds w~p (as deployed), draw M relabelings
 (identity first, as in _score), form the self-normalized weights, and report their effective sample
-size ESS = 1/sum(w^2), in [1,M]. ESS~M => genuine averaging over the M draws; ESS~1 => one relabeling
-dominates (selection). We reuse orbit_biasM.snis_avg, which returns ess.
+size ESS = 1/sum(w^2), in [1,M]. ESS~M => genuine averaging over the M draws; ESS~1 => the weights
+concentrate on one relabeling. We reuse orbit_biasM.snis_avg, which returns ess.
 
   --converged <dir>: load every *_preds.npz (best-val concept_probs) in <dir> and report mean ESS.
   --init V m: build a freshly-initialized perception model, forward on a connectivity batch, report ESS.
 
-This answers: does the trained model operate in the low-ESS (selection ~ exact-average) regime, and is
-ESS already low at init (selecting from the start) or high (averaging while the belief is diffuse)?
+This answers: does the trained model operate in the low-ESS regime (weights concentrated on one
+relabeling, where the estimate equals the exact orbit average), and is ESS already low at init or high
+(averaging while the belief is diffuse)?
 """
 import os, glob, argparse
 import numpy as np

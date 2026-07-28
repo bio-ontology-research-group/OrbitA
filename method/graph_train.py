@@ -380,9 +380,7 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
             b = tr_idx[perm[i:i + bs]]; yb = tr_lab[perm[i:i + bs]].to(DEV)
             p = probs(model, xtr[b].to(DEV))
             loss = indecater_loss(p, yb, K, reward_fn, loss_type) if method == "indecater" \
-                else rloo_loss(p, yb, K, M if method in ("orbit", "orbitpin", "orbitcanon") else 0,
-                               reward_fn, loss_type,
-                               mode={"orbitpin": "pin", "orbitcanon": "canon"}.get(method, "avg"))
+                else rloo_loss(p, yb, K, M if method == "orbit" else 0, reward_fn, loss_type)
             if beta > 0:                                  # entropy stabilizer (Prop 4: removes collapse traps)
                 H = -(p * p.clamp_min(1e-12).log()).sum(-1).mean()
                 loss = loss - beta * H
@@ -413,7 +411,7 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", default="orbit",
-                    choices=["rloo", "indecater", "orbit", "orbitpin", "orbitcanon"])
+                    choices=["rloo", "indecater", "orbit"])
     ap.add_argument("--K", type=int, default=8); ap.add_argument("--M", type=int, default=16)
     ap.add_argument("--epochs", type=int, default=1000); ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--patience", type=int, default=120)

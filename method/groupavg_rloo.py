@@ -195,27 +195,9 @@ ORBIT_STAB_A = None   # connsub control: reward is invariant only under S_A x S_
                       # to A, restrict the sampled orbit to permutations fixing the terminal set {0..A-1}.
 
 
-def canonicalize(w, V):
-    """Lex-min orbit representative: relabel each world's values by order of first appearance.
-    Belief-free symmetry break (a canonicalization / lex-leader convention). w[B,K,n] -> [B,K,n]."""
-    B, K, n = w.shape
-    wf = w.reshape(B * K, n); N = wf.shape[0]
-    ar = torch.arange(N, device=w.device)
-    mapping = wf.new_full((N, V), -1); nxt = wf.new_zeros(N); out = torch.empty_like(wf)
-    for t in range(n):
-        cur = mapping[ar, wf[:, t]]                       # canonical id of this value, or -1 if new
-        unseen = cur < 0
-        nid = torch.where(unseen, nxt, cur)               # new values take the next free id
-        mapping[ar, wf[:, t]] = nid; nxt = nxt + unseen.long(); out[:, t] = nid
-    return out.reshape(B, K, n)
-
-
-def _score(p, w, M, mode="avg"):
-    """Score over the reward's symmetry, [B,K]. mode: 'avg' the q-weighted orbit average (deployed OrbitA,
-    a sum-product reading); 'pin' the single max-belief relabeling (tropical/hard-pinning); 'canon' the
-    lex-min orbit representative (belief-free canonicalization). M=0 gives the vanilla score."""
-    if mode == "canon":
-        return world_logq(p, canonicalize(w, p.shape[-1]))
+def _score(p, w, M):
+    """Score over the reward's symmetry, [B,K]: the q-weighted orbit average (deployed OrbitA). M=0 gives
+    the vanilla score."""
     if M == 0:
         return world_logq(p, w)
     dev = w.device; V = p.shape[-1]
@@ -228,21 +210,18 @@ def _score(p, w, M, mode="avg"):
     perms[0] = torch.arange(V, device=dev)                # anchor identity
     wr = perms[:, w].permute(1, 2, 0, 3).contiguous()     # [B,K,M,n]
     logq_r = world_logq_multi(p, wr)                      # [B,K,M]
-    if mode == "pin":                                     # tropical (max,+): keep the single max-belief term
-        idx = logq_r.detach().argmax(-1, keepdim=True)    # [B,K,1]
-        return logq_r.gather(-1, idx).squeeze(-1)         # [B,K]
     wts = torch.softmax(logq_r.detach(), dim=-1)          # q-weighted orbit posterior
     return (wts * logq_r).sum(-1)                         # [B,K] Rao-Blackwell score
 
 
-def rloo_loss(p, y, K, M=0, world_label=has_rep, loss_type="nll", mode="avg"):
+def rloo_loss(p, y, K, M=0, world_label=has_rep, loss_type="nll"):
     """RLOO gradient (M=0 vanilla score, M>0 orbit-averaged score). loss_type:
     'nll'    -> -log p(y|x) via the control-variate form (cf. catlog network.py); default.
     'linear' -> the plain -E[r] surrogate -(advantage * score) (no 1/f_mean control-variate)."""
     w = sample_worlds(p, K)                               # [B,K,n]
     f = (world_label(w).long() == y[:, None]).float()     # [B,K] reward per sample
     f_mean = f.mean(1)                                    # [B]  = P(label==y) estimate
-    score = _score(p, w, M, mode)                         # [B,K]
+    score = _score(p, w, M)                               # [B,K]
     if loss_type == "linear":
         b = (f.sum(1, keepdim=True) - f) / (K - 1)        # leave-one-out baseline
         adv = (f - b).detach()

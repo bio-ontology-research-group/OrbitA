@@ -143,7 +143,7 @@ class SimpleNeSyDiffusion(BaseNeSyDiffusion):
                 # genuinely spans the orbit instead of collapsing onto identity (H2 fix).
                 wts_MSB = torch.full_like(logq_MSB, 1.0 / orbit_M)
             else:
-                wts_MSB = torch.softmax(logq_MSB.detach(), dim=0)      # belief-weighted (H2 risk)
+                wts_MSB = torch.softmax(logq_MSB.detach(), dim=0)      # belief-weighted orbit posterior
             log_probs_SB = (wts_MSB.detach() * logq_MSB).sum(0)       # [S,B]
             # DIAGNOSTIC: effective # of orbit members (ESS). ~1 => averaging collapsed to
             # identity (carry-over one-hot positions kill relabeled worlds); ~M => full averaging.
