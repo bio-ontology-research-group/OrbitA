@@ -12,8 +12,10 @@ memoized evaluator keyed on the orbit class calls `φ` exactly once per distinct
 worlds — **independent of `M`**. So the reward-evaluation cost is `≤ K`, with no dependence on `M`,
 whereas a naive implementation would make `M · K` calls.
 
-This is the theorem backing "orbit-averaging is not just larger `K`": the `M`-fold variance reduction
-is bought at zero extra reward-evaluations.
+This file proves only the call-count bound: the reward-evaluation cost is `≤ K` and independent of
+`M`. It says nothing about the SIZE of the variance reduction; that quantity (exactly the r²-weighted
+within-orbit variance of the score) is proved separately in `OrbitRB.lean` (`var_gap_eq`), and how the
+reduction compares to spending the same budget on more sampled worlds is not bounded anywhere.
 -/
 
 open scoped BigOperators

@@ -26,8 +26,8 @@ requirements.txt / pyproject.toml / uv.lock   pinned environment
 reproduce.sh     end-to-end driver for the headline experiments
 ```
 
-The NeSyDM baseline is reproduced from the public NeSyDM codebase plus a thin task adapter and the orbit
-graft; the minimal files and instructions are in `nesydm/` (see `nesydm/README.md`).
+We reproduce the NeSyDM baseline from the public NeSyDM codebase plus a thin task adapter and the
+orbit-averaging addition; the minimal files and instructions are in `nesydm/` (see `nesydm/README.md`).
 
 ## Setup
 
@@ -38,14 +38,14 @@ uv venv --python 3.10
 uv pip install -r requirements.txt          # torch 2.5.1; pick the CUDA index URL for your driver
 ```
 
-A GPU is used automatically if available (CPU works, slower). MNIST auto-downloads on first run to
+The code uses a GPU automatically if available (CPU works, slower). MNIST auto-downloads on first run to
 `~/.cache/orbita/mnist`.
 
 ## Reproducing the experiments
 
 Every run saves a best-validation checkpoint (`*_best.pt`) and per-instance test predictions
-(`*_preds.npz` with `concept_probs, pred_label, true_label, true_concepts`) plus a per-epoch log. Metrics
-are computed from the saved `*_preds.npz`, not from stdout.
+(`*_preds.npz` with `concept_probs, pred_label, true_label, true_concepts`) plus a per-epoch log. Compute
+metrics from the saved `*_preds.npz`, not from stdout.
 
 **has-a-repeat** (`G = S_10`, the local/tractable-ceiling task):
 
@@ -79,12 +79,12 @@ python method/graph_train.py --task connsub --V 10 --A 7 --method orbit --K 64 -
 ```
 
 `--method` is one of `rloo`, `indecater`, `orbit` (OrbitA). `--M` is the number of orbit relabelings
-(`0` for the baselines). Concept accuracy up to relabeling is computed by `method/concept_acc.py` over the
+(`0` for the baselines). `method/concept_acc.py` computes concept accuracy up to relabeling over the
 saved predictions.
 
 ### Reproducing each table
 
-Metrics are aggregated from the saved `*_preds.npz` (all paths relative to `method/`):
+Aggregate metrics from the saved `*_preds.npz` (all paths relative to `method/`):
 
 | paper table / figure | what | how to reproduce |
 | --- | --- | --- |
@@ -97,9 +97,10 @@ Metrics are aggregated from the saved `*_preds.npz` (all paths relative to `meth
 | `tab:ess` | effective sample size (init vs. converged) | `ess_realmodel.py` |
 | `fig:msweep` | escape fraction vs. number of orbit samples M | `plot_msweep.py` (over an M-sweep of `graph_train`/`groupavg_rloo`) |
 | `tab:dpl` | DeepProbLog exact-WMC baseline | `dpl/dpl_hasrepeat.py` |
-| `tab:bound` | boundary/negative controls (Kandinsky, Visual Sudoku) | `kand_train.py`, `sudoku_train.py` (*) |
+| `tab:bound` | boundary tasks (3-colorability, bipartiteness) | `graph_train.py --task col3/bip` |
+| `tab:negctl` | negative controls (synthetic has-a-repeat, Kandinsky, Visual Sudoku) | `scale_synth.py`, `kand_train.py`, `sudoku_train.py` (*) |
 | external null | RSBench MNLogic | `mnlogic_train.py` (*) |
-| NeSyDM baseline | — | `nesydm/README.md` |
+| NeSyDM baseline | n/a | `nesydm/README.md` |
 
 `regen_tables.py` holds an explicit provenance map (which run directory backs which cell), so its numbers
 and the escape metric are traceable and internally consistent. Run it with no arguments to reproduce the
@@ -116,7 +117,7 @@ run); to reproduce any other cell, set `--V/--K/--M/--lr` to that cell's values 
 
 ## Lean 4 proofs
 
-The four propositions are machine-checked over the exact rationals, `sorry`-free.
+The Lean development machine-checks the four propositions over the exact rationals, `sorry`-free.
 
 ```bash
 cd lean && lake exe cache get && lake build

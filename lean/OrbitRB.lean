@@ -3,9 +3,11 @@
 
   Orbit-averaging the REINFORCE/RLOO score over the reward's symmetry group is a
   Rao–Blackwellization: it keeps the estimator unbiased and does not increase its variance.
-  The variance it removes is exactly the WITHIN-ORBIT variance of the reward-weighted score,
-  which is why orbit-averaging realigns a misdirected gradient (has-a-repeat) yet does nothing
-  when the sampled gradient is already aligned (parity: within-orbit variance ≈ 0).
+  The variance it removes is exactly the WITHIN-ORBIT variance of the reward-weighted score:
+  large under a diffuse belief over a large orbit, near zero once the belief has settled or on
+  orbits the reward rejects. Both estimators are unbiased; the vanilla one is noise-dominated,
+  not misdirected, and these results concern the exact orbit average, not the self-normalized
+  M-sample estimate the released training code deploys (biased at finite M).
 
   Setting: worlds `X`, finite group `G` acting on `X`, strictly-positive belief `q : X → ℚ`,
   score `s : X → ℚ`, reward `r : X → ℚ` that is `G`-invariant. Estimators (world `w ~ q`):
