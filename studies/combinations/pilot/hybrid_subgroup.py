@@ -7,6 +7,7 @@ def subgroup_permutations(M,K,V,A,device):
     assert 0<A<V
     first=torch.rand(M,K,A,device=device).argsort(-1)
     second=A+torch.rand(M,K,V-A,device=device).argsort(-1)
+    # Appendix D, terminal connectivity. Combine independent permutations of the two vertex classes.
     perms=torch.cat([first,second],dim=-1)
     perms[0]=torch.arange(V,device=device)
     return perms

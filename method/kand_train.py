@@ -80,6 +80,7 @@ def logq(p, w):                                          # p[B,18,3], w[B,K,18] 
 # Algorithm 1 uses independent permutations of shapes and colors for Kandinsky.
 def orbit_score(p, w, M):                                # Rao-Blackwell score over G=S_3xS_3, [B,K]
     dev = w.device
+    # Appendix C, Kandinsky. Algorithm 1, lines 3 and 8 act separately on shapes and colors.
     sp = torch.stack([torch.randperm(3, device=dev) for _ in range(M)])       # shape perms [M,3]
     cp = torch.stack([torch.randperm(3, device=dev) for _ in range(M)])       # color perms [M,3]
     sp[0] = torch.arange(3, device=dev); cp[0] = torch.arange(3, device=dev)  # anchor identity
@@ -88,6 +89,7 @@ def orbit_score(p, w, M):                                # Rao-Blackwell score o
     wr[..., COL] = cp[:, w[..., COL]].permute(1, 2, 0, 3)                      # relabel colors
     B, K, _, n = wr.shape
     pe = p.view(B, 1, 1, n, 3).expand(B, K, M, n, 3)
+    # Lines 9-12. Score all 18 slots jointly before normalizing across the M relabelings.
     logq_r = torch.log(pe.gather(4, wr.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12)).sum(-1)   # [B,K,M]
     wts = torch.softmax(logq_r.detach(), dim=-1)
     return (wts * logq_r).sum(-1)
@@ -95,12 +97,14 @@ def orbit_score(p, w, M):                                # Rao-Blackwell score o
 
 def rloo_loss(p, y, K, M, loss_type):
     w = sample_worlds(p, K)
+    # Lines 5-6. Evaluate the scene rule only on original samples.
     f = (kand_reward(w).long() == y[:, None]).float()
     f_mean = f.mean(1)
     score = orbit_score(p, w, M) if M > 0 else logq(p, w)
     if loss_type == "linear":
         b = (f.sum(1, keepdim=True) - f) / (K - 1); adv = (f - b).detach()
         return -(adv * score).mean()
+    # Lines 14-18. Center the rewards and use the NLL surrogate from Appendix F.
     rloo = (score * (f - f_mean.unsqueeze(1)).detach()).sum(1) / (K - 1)
     prob = (f_mean - rloo).detach() + rloo
     return -(prob.clamp_min(1e-8)).log().mean()

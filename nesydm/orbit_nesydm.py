@@ -67,6 +67,7 @@ def main():
     print(f"NeSyDM has-repeat n={n} orbit_M={orbit_M} device={device} epochs={args.epochs} out={outdir}")
 
     model = SimpleNeSyDiffusion(HasRepeatModel(n, args), HasRepeatProblem(n, "repeat"), args).to(device)
+    # Appendix C. Enable the score replacement in simple_nesy_diff without changing the diffusion schedule.
     model.orbit_M = orbit_M                                        # <- activates the graft
 
     train_loader, val_loader, test_loader = get_mnist_op_dataloaders(

@@ -34,6 +34,7 @@ def hybrid_loss(p, y, K, M, reward_fn, *, w=None, permutations=None,
         permutations = torch.rand(M, K, V, device=p.device).argsort(-1)
         permutations[0] = torch.arange(V, device=p.device)
     M = len(permutations)
+    # Appendix D. Evaluate all single-slot substitutions once and reuse them under inverse relabeling.
     table = reward_table(w, y, V, reward_fn, p.dtype)
     with torch.no_grad():
         inverse = permutations.argsort(-1)
@@ -44,11 +45,13 @@ def hybrid_loss(p, y, K, M, reward_fn, *, w=None, permutations=None,
         batch_logq = torch.gather(
             logp[:, None, None].expand(-1, M, K, -1, -1), 4,
             transformed[..., None]).squeeze(-1).sum((-1, -2))
+        # Appendix D. Normalize the joint belief of all K worlds over M draws for each example.
         weights = batch_logq.softmax(1)
         # r(g(w)[i<-c]) = r(w[i<-inverse(g)(c)]).
         rt = torch.gather(table[:, None].expand(-1, M, -1, -1, -1), 4,
                           inverse[None, :, :, None].expand(B, M, K, n, V))
         mean_table = rt.mean(2)
+    # Appendix D. Marginalize substitutions before averaging the conditional losses.
     T = (p[:, None] * mean_table).sum((-1, -2))
     values = -T if linear else -T.clamp_min(1e-8).log()
     if diagnostics is not None:

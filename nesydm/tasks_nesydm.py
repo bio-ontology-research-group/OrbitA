@@ -382,6 +382,7 @@ def run_one(task, K, lr, seed, epochs, n_sets, patience, batch_size, outdir, con
     te_idx, te_lab = gen(yte, 4000, 424242)
 
     model = SimpleNeSyDiffusion(CNNUnmaskingModel(n, V, args), problem, args).to(DEV)
+    # Appendix C. Enable the score replacement in simple_nesy_diff without changing the diffusion schedule.
     model.orbit_M = orbit_M                                    # 0 = vanilla NeSyDM; >0 activates OrbitA graft
     model.orbit_weights = orbit_weights                       # "uniform" (ESS=M) or "softmax" (H2 risk)
     opt = torch.optim.Adam(model.parameters(), lr=lr)

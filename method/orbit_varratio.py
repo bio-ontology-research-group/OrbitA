@@ -88,6 +88,7 @@ def measure(world, lab, reward_fn, V, A, acc, K, M, seed, chunk=64, sharpness=Fa
         wr = perms[:, w].permute(1, 2, 0, 3).contiguous()      # [b,K,M,n] relabeled worlds
         s_rel = onehot(wr, V) - p.view(b, 1, 1, n, V)          # [b,K,M,n,V]
         logq = ga.world_logq_multi(p, wr)                      # [b,K,M]
+        # Section 6, variance diagnostic. Use the weights from Algorithm 1, line 11 for each world.
         wts = torch.softmax(logq, dim=-1)                      # [b,K,M] q-weighted orbit posterior
         sbar = (wts.view(b, K, M, 1, 1) * s_rel).sum(2)        # [b,K,n,V] q-weighted orbit mean
         dev = s_rel - sbar.unsqueeze(2)                        # [b,K,M,n,V]

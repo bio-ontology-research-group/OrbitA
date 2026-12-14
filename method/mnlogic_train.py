@@ -94,11 +94,13 @@ def rloo_loss(p, y, formula_fn, K, orbit_masks=None):
     if orbit_masks is None:                                # vanilla RLOO
         score = world_logq(p, w)                           # [B,K]
     else:                                                  # orbit-averaged over the flip group
+        # Section 5, flip symmetry. Algorithm 1, lines 8-12 use XOR here with the supplied masks.
         M = orbit_masks.shape[0]
         wr = (w.unsqueeze(2) ^ orbit_masks.view(1, 1, M, -1)).contiguous()  # [B,K,M,n]
         logq_r = world_logq_multi(p, wr)                   # [B,K,M]
         wts = torch.softmax(logq_r.detach(), dim=-1)       # q-weighted orbit posterior
         score = (wts * logq_r).sum(-1)                     # [B,K] Rao-Blackwell score
+    # Linear RLOO variant of line 14, without the NLL transformation of lines 15-16.
     return -(adv * score).mean()
 
 

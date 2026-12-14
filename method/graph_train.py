@@ -435,6 +435,7 @@ def main():
     V, M_EDGES = args.V, args.m_edges                        # parameterize node/edge count (V-sweep)
     # OrbitA orbit = S_A x S_{V-A} for connsub; --misspec_G forces the full S_V overgroup (not a reward
     # symmetry of connsub), which breaks orbit-constancy and biases the estimator: the misspecification test.
+    # Section 5 and Algorithm 1, line 3. Preserve terminal membership unless testing a misspecified group.
     groupavg_rloo.ORBIT_STAB_A = (args.A if (args.task == "connsub" and not args.misspec_G) else None)
     reward_fn = {"conn": connected, "col3": is_3colorable, "bip": is_2colorable, "ham": has_hamiltonian_cycle,
                  "reach": reachable_within_factory(args.L), "connsub": connsub_factory(args.A)}[args.task]

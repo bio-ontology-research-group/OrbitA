@@ -97,6 +97,7 @@ def main():
             ids=order[j:j+128]
             p=base.probs(model,xtr[tr[ids]].cuda())
             y=tl[ids].cuda()
+            # Appendix D. Derive a separate sampling seed for each training run, epoch and minibatch.
             loss,li,lo,di,do=additive_losses(p,y,K,M,reward,10000000+args.seed*100000+ep*100+step)
             params=tuple(model.parameters())
             gi=torch.autograd.grad(li,params,retain_graph=True)

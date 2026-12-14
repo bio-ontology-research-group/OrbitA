@@ -123,6 +123,7 @@ def world_logq(p, w):                                     # p[B,n,V], w[B,K,n] -
     return torch.log(pe.gather(3, w.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12)).sum(-1)
 
 
+# Algorithm 1, lines 9-10. Sum log probabilities over slots, keeping K and M separate.
 def world_logq_multi(p, wr):                              # p[B,n,V], wr[B,K,M,n] -> [B,K,M]
     B, K, M, n = wr.shape; V = p.shape[-1]
     pe = p.view(B, 1, 1, n, V).expand(B, K, M, n, V)
@@ -208,10 +209,12 @@ def _score(p, w, M):
                                         A + torch.randperm(V - A, device=dev)]) for _ in range(M)])
     else:
         perms = torch.stack([torch.randperm(V, device=dev) for _ in range(M)])  # [M,V] full S_V
+    # Algorithm 1, line 3. At M=1 only the original world remains, recovering RLOO.
     perms[0] = torch.arange(V, device=dev)                # anchor identity
     # Section 5 and Algorithm 1: relabel worlds, then stop gradients through normalized weights.
     wr = perms[:, w].permute(1, 2, 0, 3).contiguous()     # [B,K,M,n]
     logq_r = world_logq_multi(p, wr)                      # [B,K,M]
+    # Lines 11-12. Normalize over M for each world. Only logq_r carries the gradient.
     wts = torch.softmax(logq_r.detach(), dim=-1)          # q-weighted orbit posterior
     return (wts * logq_r).sum(-1)                         # [B,K] Rao-Blackwell score
 
@@ -231,6 +234,7 @@ def rloo_loss(p, y, K, M=0, world_label=has_rep, loss_type="nll"):
         return -(adv * score).mean()
     # Algorithm 1, final steps: leave-one-out scaling and the stop-gradient NLL surrogate.
     rloo = (score * (f - f_mean.unsqueeze(1)).detach()).sum(1) / (K - 1)   # [B]
+    # Lines 15-18. Preserve the observed reward mean in the forward pass and differentiate a.
     prob = (f_mean - rloo).detach() + rloo                # value f_mean, gradient through rloo
     return -(prob.clamp_min(1e-8)).log().mean()
 

@@ -36,6 +36,24 @@ Original OrbitA code uses [BSD 3-Clause](LICENSE). Original data contributions u
 Third-party datasets and upstream NeSyDM files retain their own terms.
 See the [extended paper](https://arxiv.org/abs/2612.16741) for Algorithm 1 and Table A1.
 
+## From the paper to the implementation
+
+Algorithm 1 in Appendix F describes the NLL update in `method/groupavg_rloo.py`.
+
+| Algorithm lines | Implementation | What to check |
+| --- | --- | --- |
+| 1–2, 5–6 | `probs`, `sample_worlds`, `rloo_loss` | Only the K original samples are evaluated by the program. |
+| 3, 8 | `_score` | The shared pool starts with the identity. M=1 recovers plain RLOO, selected directly by M=0 in code. |
+| 9–12 | `world_logq_multi`, `_score` | Sum over concept slots and normalize over relabelings. The weights are detached. |
+| 14–18 | `rloo_loss` | Center the rewards, divide by K−1 and differentiate the surrogate through the score. |
+
+For Appendix C, `method/kand_train.py` permutes colors and shapes separately.
+The NeSyDM graft in `nesydm/simple_nesy_diff.py` replaces only the score.
+Its uniform option differs from the belief weights in Algorithm 1.
+For Appendix D, compare `studies/combinations/pilot/hybrid.py` (joint orbit weights)
+with `studies/combinations/pilot/additive_hybrid/estimator.py` (equal loss weights).
+For Appendix H, `method/orbit_biasM.py` compares sampled and enumerated scores.
+
 ## Setup
 
 Uses [`uv`](https://docs.astral.sh/uv/) with a version-constrained `requirements.txt`.

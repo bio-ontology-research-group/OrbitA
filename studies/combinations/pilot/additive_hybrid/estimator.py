@@ -44,4 +44,5 @@ def component(p,y,K,M,reward,kind,seed):
 def losses(p,y,K,M,reward,update_seed):
     li,di=component(p,y,K,M,reward,'indecater',update_seed)
     lo,do=component(p,y,K,M,reward,'orbit',update_seed+1000000000)
+    # Appendix D, equal-loss average. Each estimator contributes half its gradient.
     return 0.5*li+0.5*lo,li,lo,di,do

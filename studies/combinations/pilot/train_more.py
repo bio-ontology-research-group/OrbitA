@@ -88,6 +88,7 @@ def main():
             y=tl[ids].cuda()
             if args.method=='hybrid':
                 diag={}
+                # Appendix D. Restrict the action for connectivity and use the full group for reachability.
                 loss=(hybrid_subgroup_loss(p,y,K,M,reward,7,diagnostics=diag) if args.task=='connsub'
                       else hybrid_loss(p,y,K,M,reward,diagnostics=diag))
                 ess.append(diag['ess']);anchors.append(diag['identity_weight']);clips.append(diag['clipped_fraction'])

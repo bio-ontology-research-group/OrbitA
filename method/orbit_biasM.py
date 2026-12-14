@@ -52,6 +52,7 @@ def score_of(p, wr, V):
     return s, logq
 
 
+# Appendix H. Enumerate the group to obtain the reference score for the finite-M error.
 def exact_orbit_avg(p, w, G, V):
     """O_exact[B,n,V] = softmax_g logq(g.w) . s(g.w), over ALL |G| perms G[|G|,V]."""
     wr = G[:, w].permute(1, 0, 2).contiguous()                     # [B,|G|,n]
@@ -60,6 +61,7 @@ def exact_orbit_avg(p, w, G, V):
     return (wts.unsqueeze(-1).unsqueeze(-1) * s).sum(1)            # [B,n,V]
 
 
+# Appendix H. Estimate the same score with the sampled pool of Algorithm 1.
 def snis_avg(p, w, M, V, gen):
     """One deployed SNIS estimate O_M[B,n,V] over M relabelings (perms[0]=identity, as _score).
     Also returns the effective sample size of the self-normalized weights, ess[B] in [1,M]:

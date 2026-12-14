@@ -71,6 +71,7 @@ def predict(model, feats, bs=1024):                                      # per-i
 def loss_for(method, p, yb, K, M, loss_type="nll"):
     if method == "indecater":
         return indecater_loss(p, yb, K, has_rep, loss_type)
+    # Appendix C, synthetic control. Keep Algorithm 1 and the repeat predicate while changing perception.
     return rloo_loss(p, yb, K, M if method == "orbit" else 0, has_rep, loss_type)
 
 

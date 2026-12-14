@@ -95,6 +95,7 @@ def predict(model, imgs, idx, bs=512):                  # per-instance concept p
     model.train(); return torch.cat(ps), torch.cat(pl)
 
 
+# Appendix C, Sudoku. Algorithm 1 uses digit permutations, which preserve the validity reward.
 def run(method, K, M, epochs, seed, lr, bs, loss_type, imgs_tr, ytr, imgs_te, logf,
         n_sets, imgs_val, yval):
     set_seed(seed)

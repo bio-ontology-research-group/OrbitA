@@ -133,11 +133,13 @@ class SimpleNeSyDiffusion(BaseNeSyDiffusion):
             # which projects out the reward-unidentifiable direction and aligns the gradient.
             V = p_w_0_BWD.shape[-1]
             dev = tw_0_SBW.device
+            # Appendix C, NeSyDM graft. Reuse Algorithm 1, lines 3 and 8-10 inside the diffusion loss.
             sig_MV = torch.stack([torch.randperm(V, device=dev) for _ in range(orbit_M)])
             sig_MV[0] = torch.arange(V, device=dev)                     # anchor identity
             w_sig_MSBW = sig_MV[:, tw_0_SBW]                            # [M,S,B,W]
             logq_MSB = tw_0.log_prob(w_sig_MSBW).sum(-1)               # [M,S,B]
             orbit_weights = getattr(self, "orbit_weights", "softmax")
+            # Only the softmax branch implements lines 11-12. Uniform weighting is a separate control.
             if orbit_weights == "uniform":
                 # UNIFORM (unweighted) orbit average -> ESS = M by construction, so the average
                 # genuinely spans the orbit instead of collapsing onto identity (H2 fix).
