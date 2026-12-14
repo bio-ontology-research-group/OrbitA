@@ -19,7 +19,7 @@ from PIL import Image
 import joblib
 
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
-DATA = os.path.expanduser("~/Git/orbita/method/kand_data")
+DATA = os.path.expanduser(os.environ.get("KANDINSKY_ROOT", "~/.cache/orbita/kand_data"))
 # concept layout: 18 flat = 3 figures x [s,c,s,c,s,c]. shape slots / color slots (flat indices):
 SHP = [0, 2, 4, 6, 8, 10, 12, 14, 16]
 COL = [1, 3, 5, 7, 9, 11, 13, 15, 17]
@@ -31,6 +31,8 @@ def remap(v):                                            # shapes {4,5,6}->{0,1,
 
 def load_split(split, limit=None):
     fs = sorted(glob.glob(f"{DATA}/{split}/*.joblib"), key=lambda p: int(os.path.basename(p)[:-7]))
+    if not fs:
+        raise FileNotFoundError(f"Set KANDINSKY_ROOT to the RSBench directory containing {split}/*.joblib")
     if limit: fs = fs[:limit]
     imgs, cons, labs = [], [], []
     for f in fs:
@@ -75,6 +77,7 @@ def logq(p, w):                                          # p[B,18,3], w[B,K,18] 
     return torch.log(pe.gather(3, w.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12)).sum(-1)
 
 
+# Algorithm 1 uses independent permutations of shapes and colors for Kandinsky.
 def orbit_score(p, w, M):                                # Rao-Blackwell score over G=S_3xS_3, [B,K]
     dev = w.device
     sp = torch.stack([torch.randperm(3, device=dev) for _ in range(M)])       # shape perms [M,3]
@@ -148,6 +151,7 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, cte, 
         acc = eval_acc(model, xte, yte)
         if acc > best:                                   # best eval epoch: dump raw test preds
             best = acc
+            torch.save(model.state_dict(), logf[:-4] + "_best.pt")
             cp, pl = predict(model, xte)
             np.savez_compressed(logf[:-4] + "_preds.npz", concept_probs=cp.half().numpy(),
                                 pred_label=pl.numpy(), true_label=yte.numpy(),
@@ -157,6 +161,7 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, cte, 
 
 
 def main():
+    from run_record import record
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", default="orbit", choices=["rloo", "indecater", "orbit"])
     ap.add_argument("--K", type=int, default=8); ap.add_argument("--M", type=int, default=16)
@@ -172,6 +177,7 @@ def main():
     accs = []
     for s in range(args.seeds):
         logf = os.path.join(args.outdir, f"{args.method}_K{args.K}_{args.loss}_seed{s}.log")
+        record(args, logf, args.method, s, "best test accuracy (legacy control)")
         acc = run(args.method, args.K, args.M, args.epochs, s, args.lr, args.bs, args.loss,
                   xtr, ytr, xte, yte, cte, logf)
         accs.append(acc); print(f"  seed{s} best_acc {acc:.3f}", flush=True)

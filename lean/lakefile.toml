@@ -1,5 +1,5 @@
 name = "orbitrb"
-defaultTargets = ["OrbitRB"]
+defaultTargets = ["OrbitAnchor", "OrbitConcentration", "OrbitCost", "OrbitEscape", "OrbitEscapeDynamics", "OrbitEscapeGuarantee", "OrbitEscapeModel", "OrbitEscapeTraining", "OrbitFiniteM", "OrbitIID", "OrbitNLL", "OrbitPool", "OrbitRB", "OrbitSGD", "OrbitSampling", "OrbitUniform"]
 
 [[require]]
 name = "mathlib"
@@ -7,8 +7,49 @@ scope = "leanprover-community"
 version = "git#v4.29.1"
 
 [[lean_lib]]
-name = "OrbitRB"
+name = "OrbitAnchor"
 
+[[lean_lib]]
+name = "OrbitConcentration"
 
 [[lean_lib]]
 name = "OrbitCost"
+
+[[lean_lib]]
+name = "OrbitEscape"
+
+[[lean_lib]]
+name = "OrbitEscapeDynamics"
+
+[[lean_lib]]
+name = "OrbitEscapeGuarantee"
+
+[[lean_lib]]
+name = "OrbitEscapeModel"
+
+[[lean_lib]]
+name = "OrbitEscapeTraining"
+
+[[lean_lib]]
+name = "OrbitFiniteM"
+
+[[lean_lib]]
+name = "OrbitIID"
+
+[[lean_lib]]
+name = "OrbitNLL"
+
+[[lean_lib]]
+name = "OrbitPool"
+
+[[lean_lib]]
+name = "OrbitRB"
+
+[[lean_lib]]
+name = "OrbitSGD"
+
+[[lean_lib]]
+name = "OrbitSampling"
+
+[[lean_lib]]
+name = "OrbitUniform"

@@ -20,3 +20,12 @@ method/run_*.sh
 method/*_sweep.sh
 archive/
 data/
+
+runs*/
+studies/shifts/checkpoints/
+studies/shifts/results/
+studies/shifts/manifest.json
+studies/shifts/structure/predictions/
+studies/shifts/structure/*.npz
+studies/shifts/structure/*.json
+studies/shifts/structure/RESULTS.md

@@ -201,6 +201,7 @@ def _score(p, w, M):
     if M == 0:
         return world_logq(p, w)
     dev = w.device; V = p.shape[-1]
+    # Algorithm 1, shared relabeling pool. Draw once per minibatch and anchor at identity.
     A = ORBIT_STAB_A
     if A is not None and 0 < A < V:                       # orbit = S_A x S_{V-A} (permute terminals and
         perms = torch.stack([torch.cat([torch.randperm(A, device=dev),      # non-terminals separately)
@@ -208,6 +209,7 @@ def _score(p, w, M):
     else:
         perms = torch.stack([torch.randperm(V, device=dev) for _ in range(M)])  # [M,V] full S_V
     perms[0] = torch.arange(V, device=dev)                # anchor identity
+    # Section 5 and Algorithm 1: relabel worlds, then stop gradients through normalized weights.
     wr = perms[:, w].permute(1, 2, 0, 3).contiguous()     # [B,K,M,n]
     logq_r = world_logq_multi(p, wr)                      # [B,K,M]
     wts = torch.softmax(logq_r.detach(), dim=-1)          # q-weighted orbit posterior
@@ -218,6 +220,7 @@ def rloo_loss(p, y, K, M=0, world_label=has_rep, loss_type="nll"):
     """RLOO gradient (M=0 vanilla score, M>0 orbit-averaged score). loss_type:
     'nll'    -> -log p(y|x) via the control-variate form (cf. catlog network.py); default.
     'linear' -> the plain -E[r] surrogate -(advantage * score) (no 1/f_mean control-variate)."""
+    # Algorithm 1: evaluate only the K original worlds (Proposition 4).
     w = sample_worlds(p, K)                               # [B,K,n]
     f = (world_label(w).long() == y[:, None]).float()     # [B,K] reward per sample
     f_mean = f.mean(1)                                    # [B]  = P(label==y) estimate
@@ -226,6 +229,7 @@ def rloo_loss(p, y, K, M=0, world_label=has_rep, loss_type="nll"):
         b = (f.sum(1, keepdim=True) - f) / (K - 1)        # leave-one-out baseline
         adv = (f - b).detach()
         return -(adv * score).mean()
+    # Algorithm 1, final steps: leave-one-out scaling and the stop-gradient NLL surrogate.
     rloo = (score * (f - f_mean.unsqueeze(1)).detach()).sum(1) / (K - 1)   # [B]
     prob = (f_mean - rloo).detach() + rloo                # value f_mean, gradient through rloo
     return -(prob.clamp_min(1e-8)).log().mean()
@@ -383,6 +387,7 @@ def train(method, x, y, n, epochs, seed, K, M, logdir, balanced=False, beta=0.0,
 
 
 def main():
+    from run_record import record
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=3); ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--K", type=int, default=64); ap.add_argument("--M", type=int, default=16)
@@ -417,6 +422,7 @@ def main():
     seed_list = [args.seed] if args.seed >= 0 else list(range(args.seeds))
     for s in seed_list:
         for m in methods:
+            record(args, os.path.join(logdir, f"{m}_seed{s}.log"), m, s, "best validation accuracy" if args.eval_every else "final epoch")
             model = train(m, xtr, ytr, args.n, args.epochs, s, args.K, args.M, logdir,
                           balanced=args.balanced, beta=args.beta, anneal=args.anneal, V=args.V,
                           n_sets=args.n_sets, lr=args.lr, task_name=args.task, world_label=world_label, exact_p1=exact_p1,

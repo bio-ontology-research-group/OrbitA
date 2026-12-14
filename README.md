@@ -18,32 +18,40 @@ method/          experiment code
   graph_train.py     the graph tasks: connectivity, reachability, k-colorability, A-terminal connectivity
   concept_acc.py     concept accuracy up to relabeling (Hungarian match on the confusion matrix) -> tab:concept
   regen_tables.py    reproduces tab:vsweep / tab:reach (mean, SD, escape fraction) from saved predictions
-  *.slurm            Slurm arrays that generate the full run grid on a cluster (all K, methods, tasks x 16 seeds)
+  export_splits.py   generate task splits and checksum manifests
 lean/            Lean 4 + Mathlib proofs
   OrbitRB.lean       Propositions 1-3 (unbiasedness, variance reduction, MSE)
   OrbitCost.lean     Proposition 4 (reward-evaluation cost independent of M)
-requirements.txt / pyproject.toml / uv.lock   pinned environment
+requirements.txt / pyproject.toml / uv.lock   environment specifications
 reproduce.sh     end-to-end driver for the headline experiments
 ```
 
 We reproduce the NeSyDM baseline from the public NeSyDM codebase plus a thin task adapter and the
 orbit-averaging addition; the minimal files and instructions are in `nesydm/` (see `nesydm/README.md`).
 
+## Release and permissions
+
+The [data appendix](DATASETS.md) gives split recipes, checksums, attribution and licensing.
+Original OrbitA code uses [BSD 3-Clause](LICENSE). Original data contributions use CC BY 4.0.
+Third-party datasets and upstream NeSyDM files retain their own terms.
+See the [extended paper](https://arxiv.org/abs/2612.16741) for Algorithm 1 and Table A1.
+
 ## Setup
 
-Uses [`uv`](https://docs.astral.sh/uv/) with a pinned `requirements.txt`.
+Uses [`uv`](https://docs.astral.sh/uv/) with a version-constrained `requirements.txt`.
 
 ```bash
 uv venv --python 3.10
+source .venv/bin/activate
 uv pip install -r requirements.txt          # torch 2.5.1; pick the CUDA index URL for your driver
 ```
 
-The code uses a GPU automatically if available (CPU works, slower). MNIST auto-downloads on first run to
+The main trainers use a GPU automatically if available (CPU works, slower). MNIST auto-downloads on first run to
 `~/.cache/orbita/mnist`.
 
 ## Reproducing the experiments
 
-Every run saves a best-validation checkpoint (`*_best.pt`) and per-instance test predictions
+Each main graph run saves a best-validation checkpoint (`*_best.pt`) and per-instance test predictions
 (`*_preds.npz` with `concept_probs, pred_label, true_label, true_concepts`) plus a per-epoch log. Compute
 metrics from the saved `*_preds.npz`, not from stdout.
 
@@ -58,24 +66,24 @@ python method/groupavg_rloo.py --task hasrep --V 10 --n 4 --balanced \
 **Symmetry-size sweep** on connectivity (`G = S_V`, vary `V` to grow `|G| = V!`):
 
 ```bash
-for V in 6 8 10; do
-  python method/graph_train.py --task conn --V $V --method orbit --K 16 --M 32 --seed 0
-  python method/graph_train.py --task conn --V $V --method rloo  --K 256 --seed 0
+for spec in 6:7:32:1e-3 8:9:64:3e-4 10:12:64:3e-4; do
+  IFS=: read -r V edges M lr <<< "$spec"
+  python method/graph_train.py --task conn --V "$V" --m_edges "$edges" --method orbit --K 16 --M "$M" --lr "$lr" --seed 0 --outdir "runs/conn$V"
 done
 ```
 
 **Globally-coupled reward** (reachability within `L` hops) and the **boundary tasks**:
 
 ```bash
-python method/graph_train.py --task reach --V 6 --L 4 --method orbit --K 64 --M 64 --seed 0
-python method/graph_train.py --task col3  --V 6        --method orbit --K 32 --M 64 --seed 0
-python method/graph_train.py --task bip   --V 6        --method orbit --K 32 --M 32 --seed 0
+python method/graph_train.py --task reach --V 6 --L 4 --lr 3e-4 --method orbit --K 64 --M 64 --seed 0
+python method/graph_train.py --task col3 --lr 3e-4 --V 6        --method orbit --K 32 --M 64 --seed 0
+python method/graph_train.py --task bip --lr 3e-4 --V 6        --method orbit --K 32 --M 32 --seed 0
 ```
 
 **Symmetry-isolation control** (`A`-terminal connectivity at fixed `V = 10`, `G = S_A x S_{V-A}`):
 
 ```bash
-python method/graph_train.py --task connsub --V 10 --A 7 --method orbit --K 64 --M 64 --seed 0
+python method/graph_train.py --task connsub --V 10 --m_edges 12 --lr 3e-4 --A 7 --method orbit --K 64 --M 64 --seed 0
 ```
 
 `--method` is one of `rloo`, `indecater`, `orbit` (OrbitA). `--M` is the number of orbit relabelings
@@ -107,13 +115,54 @@ and the escape metric are traceable and internally consistent. Run it with no ar
 full `tab:vsweep`/`tab:reach` from a saved run archive, or `python regen_tables.py "<glob>" <V>` to
 aggregate a single config's `*_preds.npz` (label accuracy, escape fraction, concept accuracy).
 
-(*) The Kandinsky, Visual Sudoku, and RSBench tasks need their benchmark data (from the respective public
-releases); set the data path in each script's header.
+(*) The [data appendix](DATASETS.md) covers external inputs and generated controls.
 
-**One protocol, one config at a time.** Every run shares the same protocol (1000 epochs, patience-120 early
-stopping, 16 seeds); the tables are this protocol swept over `(task, V, K, M, method)`. `./reproduce.sh`
-reproduces one representative config per task end to end and prints its metrics (use `SEEDS=1` for a smoke
-run); to reproduce any other cell, set `--V/--K/--M/--lr` to that cell's values (see **Hyperparameters**).
+## Reproduction commands
+
+Use separate output directories for each configuration. Several filenames omit the learning rate or M.
+The graph, repeat, synthetic, Sudoku and Kandinsky trainers write JSON configuration files alongside
+their epoch logs. Collect new runs with `python method/tuning_history.py runs > history.jsonl`.
+This exports logged validation values and selection rules. It cannot recover unrecorded historical trials.
+For the graph search at K=16, use learning rates 0.001, 0.0003, 0.0001 and cross these with M=16,32,64 for OrbitA.
+The post-hoc M sweep is a sensitivity analysis. See appendix A for seed budgets and exceptions.
+
+```bash
+python method/scale_synth.py --V 20 --n 4 --K 16 --M 16 --dim 48 --n_sets 16000 --epochs 25 --noise 0.5 --seeds 8
+python method/sudoku_train.py --K 8 --M 16 --seeds 3 --epochs 30
+python method/kand_train.py --K 16 --M 16 --seeds 2 --epochs 25
+python method/fisher.py 16 10
+```
+
+Use the Fisher command with each pair of escape counts in appendix Table A2.
+The last example is the unadjusted two-sided test for 16 versus 10 escapes out of 16.
+
+For the CUDA combination study, run the controls before the additive model, which checks data and code equality.
+
+```bash
+pilot=studies/combinations/pilot
+for task in connsub reach; do
+  for seed in 0 1 2; do
+    for method in indecater orbit hybrid; do
+      python "$pilot/train_more.py" --task "$task" --seed "$seed" --method "$method" --output "$pilot/runs_more"
+    done
+    python "$pilot/additive_hybrid/train.py" --task "$task" --seed "$seed" --method additive --output "$pilot/additive_hybrid/runs"
+  done
+done
+python "$pilot/summarize.py"
+```
+
+For the CUDA shift study, put fresh connectivity runs under studies/shifts/checkpoints in separate directories.
+Keep each JSON configuration, best checkpoint and prediction NPZ together. For the full summary use
+V=6 and 10, seeds 0 through 15, OrbitA at K=16 and both baselines at K=16 and 256.
+Use the edge counts, rates and M from Table A1. The scripts verify clean predictions before scoring shifts.
+The original training archives and third-party datasets are separate inputs.
+
+```bash
+python studies/shifts/index_runs.py
+python studies/shifts/evaluate.py
+python studies/shifts/structure/evaluate_structure.py
+python studies/shifts/structure/summarize.py
+```
 
 ## Lean 4 proofs
 
@@ -127,10 +176,12 @@ cd lean && lake exe cache get && lake build
 `OrbitCost.lean` proves the reward-evaluation-cost bound (cost `<= K`, independent of `M`). The proofs
 concern the exact orbit average; the deployed estimator is the self-normalized `M`-sample form.
 
+OrbitEscapeTraining.lean covers the equality-model theorem and OrbitConcentration.lean covers the finite-M bound.
+
 ## Hyperparameters
 
-One protocol for all runs; the sample budget `K` is the only swept axis. Perception is a small CNN
+For the main graph experiments, perception is a small CNN
 (`Conv(1->16), Conv(16->32), Linear(->64), Linear(64->V)`, ~106K params). Adam, learning rate tuned per
 method, batch size 128, up to 1000 epochs with early stopping (patience 120), 16 seeds, NLL
 control-variate objective (`--loss nll`, grounded on IndeCateR/catlog). OrbitA uses `M in {16,32,64}`
-(tuned per task by an inexpensive `M`-sweep, since the program-evaluation cost is independent of `M`).
+in the joint learning-rate search.

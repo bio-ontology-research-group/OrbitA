@@ -11,30 +11,30 @@ set -euo pipefail
 cd "$(dirname "$0")/method"
 
 # 1. Environment ------------------------------------------------------------
-uv venv --python 3.10
-uv pip install -r ../requirements.txt          # torch 2.5.1; pick the CUDA index URL for your driver
+if [[ ! -x .venv/bin/python ]]; then uv venv --python 3.10; fi
+uv pip install --python .venv/bin/python -r ../requirements.txt          # torch 2.5.1; pick the CUDA index URL for your driver
 SEEDS="${SEEDS:-16}"
-run() { for s in $(seq 0 $((SEEDS-1))); do uv run graph_train.py "$@" --seed "$s"; done; }
+run() { for s in $(seq 0 $((SEEDS-1))); do .venv/bin/python graph_train.py "$@" --seed "$s"; done; }
 
 # 2. Connectivity V=8 (G = S_8): OrbitA vs the samplers at their headline budgets -----------
-run --task conn --V 8 --m_edges 9 --method orbit     --K 16 --M 64 --lr 1e-3 --outdir runs_repro/connV8
+run --task conn --V 8 --m_edges 9 --method orbit     --K 16 --M 64 --lr 3e-4 --outdir runs_repro/connV8
 run --task conn --V 8 --m_edges 9 --method rloo      --K 256       --lr 1e-4 --outdir runs_repro/connV8
 run --task conn --V 8 --m_edges 9 --method indecater --K 64        --lr 1e-4 --outdir runs_repro/connV8
 
 # 3. Globally-coupled reward: reachability within L=4 hops -----------------------------------
-run --task reach --V 6 --m_edges 7 --L 4 --method orbit --K 64 --M 64 --lr 1e-4 --outdir runs_repro/reachL4
+run --task reach --V 6 --m_edges 7 --L 4 --method orbit --K 64 --M 64 --lr 3e-4 --outdir runs_repro/reachL4
 
 # 4. has-a-repeat (local task). NB groupavg_rloo defaults to epochs=6/patience=0 (smoke); the paper
 #    protocol is 1000 epochs, patience-120 early stopping, n=4 -- pass them explicitly.
-uv run groupavg_rloo.py --task hasrep --V 10 --n 4 --balanced \
-    --methods rloo,indecater,rloo_orbit --K 8 --seeds "$SEEDS" --loss nll --epochs 1000 --patience 120
+.venv/bin/python groupavg_rloo.py --task hasrep --V 10 --n 4 --balanced \
+    --methods rloo,indecater,rloo_orbit --M 32 --K 8 --seeds "$SEEDS" --loss nll --epochs 1000 --patience 120
 
 # 5. Metrics from the saved predictions ------------------------------------------------------
 echo; echo "=== reproduced cells (compare to the paper tables) ==="
-uv run regen_tables.py "runs_repro/connV8/conn_orbit_K16_*_preds.npz"     8   # tab:vsweep V=8 OrbitA
-uv run regen_tables.py "runs_repro/connV8/conn_rloo_K256_*_preds.npz"     8   # tab:vsweep V=8 RLOO K256
-uv run regen_tables.py "runs_repro/connV8/conn_indecater_K64_*_preds.npz" 8   # tab:vsweep V=8 IndeCateR K64
-uv run regen_tables.py "runs_repro/reachL4/reach_orbit_K64_*_preds.npz"   6   # tab:reach L=4 OrbitA
-echo "has-a-repeat concept accuracy: uv run concept_acc.py"
+.venv/bin/python regen_tables.py "runs_repro/connV8/conn_orbit_K16_*_preds.npz"     8   # tab:vsweep V=8 OrbitA
+.venv/bin/python regen_tables.py "runs_repro/connV8/conn_rloo_K256_*_preds.npz"     8   # tab:vsweep V=8 RLOO K256
+.venv/bin/python regen_tables.py "runs_repro/connV8/conn_indecater_K64_*_preds.npz" 8   # tab:vsweep V=8 IndeCateR K64
+.venv/bin/python regen_tables.py "runs_repro/reachL4/reach_orbit_K64_*_preds.npz"   6   # tab:reach L=4 OrbitA
+echo "has-a-repeat concept accuracy: .venv/bin/python concept_acc.py"
 
-echo; echo "To reproduce the full tables from a saved run archive, run: uv run regen_tables.py"
+echo; echo "To reproduce the full tables from a saved run archive, run: .venv/bin/python regen_tables.py"

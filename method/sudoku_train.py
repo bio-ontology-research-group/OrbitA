@@ -131,6 +131,7 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, imgs_tr, ytr, imgs_te, lo
 
 
 def main():
+    from run_record import record
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", default="orbit", choices=["rloo", "indecater", "orbit"])
     ap.add_argument("--K", type=int, default=8); ap.add_argument("--M", type=int, default=16)
@@ -146,6 +147,7 @@ def main():
     accs = []
     for s in range(args.seeds):
         logf = os.path.join(args.outdir, f"{args.method}_K{args.K}_{args.loss}_seed{s}.log")
+        record(args, logf, args.method, s, "best validation accuracy")
         acc = run(args.method, args.K, args.M, args.epochs, s, args.lr, args.bs, args.loss,
                   xtr, ytr, (xte, yte), logf, args.n_sets, xval, yval)
         accs.append(acc); print(f"  seed{s} test@bestval {acc:.3f}", flush=True)

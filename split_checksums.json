@@ -1,0 +1,366 @@
+{
+  "bip": {
+    "license": "See DATASETS.md",
+    "numpy": "2.5.0",
+    "parameters": {
+      "A": 5,
+      "L": 3,
+      "V": 6,
+      "dim": 32,
+      "noise": 0.5,
+      "seed": 0,
+      "task": "bip"
+    },
+    "python": "3.12.3",
+    "splits": {
+      "test": {
+        "count": 4000,
+        "seed": 424242,
+        "sha256": {
+          "indices": "81f4624f122f8effcc074b79ac491f5b2fbdded8e022af5a9da66262416f013e",
+          "labels": "bfb0efc45427b4f6924c72c6f4aff7db87ca95ad9c7e329edece68bb4aaaadf6"
+        }
+      },
+      "train": {
+        "count": 8000,
+        "seed": 0,
+        "sha256": {
+          "indices": "3a6a46525841ac0eec4ff8c43c2e6c01887ee9f1c89768ff75f96bd2ebf080a7",
+          "labels": "0b8ebff37e51ebe403349638b946661f0bc21ae46901bb914d5d9f9ccb3969ed"
+        }
+      },
+      "validation": {
+        "count": 4000,
+        "seed": 777,
+        "sha256": {
+          "indices": "37d228b32c3ce8d8942725cd98fa7eab2448b92187ae7f2d8092cd22623771bc",
+          "labels": "009521a9c8bf97ea0b8d78fbf6560bce04e001fab73f6d40526a2c7a1fa81b98"
+        }
+      }
+    },
+    "torch": "2.5.1+cu121"
+  },
+  "col3": {
+    "license": "See DATASETS.md",
+    "numpy": "2.5.0",
+    "parameters": {
+      "A": 5,
+      "L": 3,
+      "V": 6,
+      "dim": 32,
+      "noise": 0.5,
+      "seed": 0,
+      "task": "col3"
+    },
+    "python": "3.12.3",
+    "splits": {
+      "test": {
+        "count": 4000,
+        "seed": 424242,
+        "sha256": {
+          "indices": "caaf30299c2a5d6eafd7c437d01dac344922dbcbac4c0871561d9f2ff1b890fe",
+          "labels": "00fc11dfd4515c3f215e99b20aa56fd150f05e3f5f2011682a3c5f11c6220b11"
+        }
+      },
+      "train": {
+        "count": 8000,
+        "seed": 0,
+        "sha256": {
+          "indices": "a63a8978d586024a871b1d06b29c389a71dbf9c21a96c67c70819940912d7acb",
+          "labels": "e5156396726a50913cd67f92c83995c3f168fa80a802549842bf1927cba262cd"
+        }
+      },
+      "validation": {
+        "count": 4000,
+        "seed": 777,
+        "sha256": {
+          "indices": "d53eeb6f83182b4443df0630f934a96f0e68cd30e74f02461048e14fe9ae5e60",
+          "labels": "3babf84224b5594bf2cdefdd837db8b2940529727626fecfbf8beb2680cbc17a"
+        }
+      }
+    },
+    "torch": "2.5.1+cu121"
+  },
+  "conn": {
+    "license": "See DATASETS.md",
+    "numpy": "2.5.0",
+    "parameters": {
+      "A": 5,
+      "L": 3,
+      "V": 6,
+      "dim": 32,
+      "noise": 0.5,
+      "seed": 0,
+      "task": "conn"
+    },
+    "python": "3.12.3",
+    "splits": {
+      "test": {
+        "count": 4000,
+        "seed": 424242,
+        "sha256": {
+          "indices": "1ff232399b66ce888b4ce3adbaf64907511b44879efdced9f103e6ae613675b2",
+          "labels": "f086b8d56c463ad4e13f3c5c94d5bc4e4b1a9425dc11fc8e749c7010fb612680"
+        }
+      },
+      "train": {
+        "count": 8000,
+        "seed": 0,
+        "sha256": {
+          "indices": "055a375f7856c51d56c70ce48ae906020cb14343babd3fee562365df47ef3021",
+          "labels": "bb7e067ec6760cafd3e553d506d7ae4c9f760b5ab2697eaaee546461d46aadd6"
+        }
+      },
+      "validation": {
+        "count": 4000,
+        "seed": 777,
+        "sha256": {
+          "indices": "7acb035c926a726bf83661b619d769f8e9fb780994c7a13c7b42b5dd5749be9d",
+          "labels": "ce25140554cf1826ff3a5a78adbb759967cd949e333bdc7734d0f5178ae1d573"
+        }
+      }
+    },
+    "torch": "2.5.1+cu121"
+  },
+  "connsub": {
+    "license": "See DATASETS.md",
+    "numpy": "2.5.0",
+    "parameters": {
+      "A": 5,
+      "L": 3,
+      "V": 10,
+      "dim": 32,
+      "noise": 0.5,
+      "seed": 0,
+      "task": "connsub"
+    },
+    "python": "3.12.3",
+    "splits": {
+      "test": {
+        "count": 4000,
+        "seed": 424242,
+        "sha256": {
+          "indices": "2e3ff5bd9a1b8e1d4d7d620ef491727d9779dc41bf1b9479048ffa00e4ce69cb",
+          "labels": "90d2798761aca7674eb1b550dd1a15a6807500b647b660de645cd031d594e005"
+        }
+      },
+      "train": {
+        "count": 8000,
+        "seed": 0,
+        "sha256": {
+          "indices": "4c56e830b12228b97bcfb573d3dd51430ee9bfe683976736b7dee99de32079ea",
+          "labels": "ea476c8d87d25f743650b71ea50b03174882183227a9979c71b172bd93d48c5c"
+        }
+      },
+      "validation": {
+        "count": 4000,
+        "seed": 777,
+        "sha256": {
+          "indices": "df8ea0135bbecf1c68797fe23f08edec381bc1386d5e77bce0c148bcc58fdae0",
+          "labels": "dc39df82ece0a79a889cf69a757da1f121c69e209e4b45bdc1ee37353046bc18"
+        }
+      }
+    },
+    "torch": "2.5.1+cu121"
+  },
+  "ham": {
+    "license": "See DATASETS.md",
+    "numpy": "2.5.0",
+    "parameters": {
+      "A": 5,
+      "L": 3,
+      "V": 8,
+      "dim": 32,
+      "noise": 0.5,
+      "seed": 0,
+      "task": "ham"
+    },
+    "python": "3.12.3",
+    "splits": {
+      "test": {
+        "count": 4000,
+        "seed": 424242,
+        "sha256": {
+          "indices": "4a2f40775b0e2dc09534c14290dc5dee558f890e9846693d553983df4cfc42ef",
+          "labels": "bfdb550c5fb4eee5b7be8fe76269d2f1aa39e5b77bc69c02fd3140ded54d9b82"
+        }
+      },
+      "train": {
+        "count": 8000,
+        "seed": 0,
+        "sha256": {
+          "indices": "d14e613e4c415ffe603da6b3b5564cd1b7b920840cad035376bba28b3d2a4491",
+          "labels": "1fcc53752022c6844c939937d6508e2bb48078a4873759bf45ba7f50c1ceddce"
+        }
+      },
+      "validation": {
+        "count": 4000,
+        "seed": 777,
+        "sha256": {
+          "indices": "dcc074771b52894a6c3061352a6cff35c21a570f7db1e72962499a694d5233f1",
+          "labels": "a0b5e7eaed2cad1677b23ce0c978d88d290eb24d37c7434307313dd643a93514"
+        }
+      }
+    },
+    "torch": "2.5.1+cu121"
+  },
+  "hasrep": {
+    "license": "See DATASETS.md",
+    "numpy": "2.5.0",
+    "parameters": {
+      "A": 5,
+      "L": 3,
+      "V": 10,
+      "dim": 32,
+      "noise": 0.5,
+      "seed": 0,
+      "task": "hasrep"
+    },
+    "python": "3.12.3",
+    "splits": {
+      "test": {
+        "count": 10000,
+        "seed": 999,
+        "sha256": {
+          "indices": "879834d7f8bbed5ab77761c369ca03c46b0eb38839720e7b83d98a77d06cfde7",
+          "labels": "cf3725932a2635b2d0caeaf0ce93acc8ca5f2dd0adfe67ddcaf6b4b25a351aac"
+        }
+      },
+      "train": {
+        "count": 30000,
+        "seed": 0,
+        "sha256": {
+          "indices": "8e21a5baa2cbb5cd21d6bd9d740d906426b932b1bf5df91859b64fba4e436192",
+          "labels": "332efc15e7af2eb3a5fb669c5fc79fc86db855f3c11fa731912b1819ae744090"
+        }
+      },
+      "validation": {
+        "count": 10000,
+        "seed": 999,
+        "sha256": {
+          "indices": "3a77ab6cab11865d53f1a89a67cb537d5da129e2c4a3d527400f4a50f60418c0",
+          "labels": "a6df5e7d626b06df2562c36afc1d2f5efe05a42c618966a9c63297f9d0a66951"
+        }
+      }
+    },
+    "torch": "2.5.1+cu121"
+  },
+  "reach": {
+    "license": "See DATASETS.md",
+    "numpy": "2.5.0",
+    "parameters": {
+      "A": 5,
+      "L": 3,
+      "V": 6,
+      "dim": 32,
+      "noise": 0.5,
+      "seed": 0,
+      "task": "reach"
+    },
+    "python": "3.12.3",
+    "splits": {
+      "test": {
+        "count": 4000,
+        "seed": 424242,
+        "sha256": {
+          "indices": "7994396d03ee4e354c55c6a0d388203ca4a3b0941b4477d48abac037dc942014",
+          "labels": "b66983bfb450b8a43bd7894ff468b246c1a3e6cabdffa3b8715ed1b3de23a881"
+        }
+      },
+      "train": {
+        "count": 8000,
+        "seed": 0,
+        "sha256": {
+          "indices": "25e5e227cd4daa4ad4f9a77e4d388b6c436ff30f2b524b0ea51b0f1661af1f55",
+          "labels": "d1b8f2608eb0c32455a33ed6813eb79b9632e8c1fe623abcd5f219d4406d7d30"
+        }
+      },
+      "validation": {
+        "count": 4000,
+        "seed": 777,
+        "sha256": {
+          "indices": "9df4939e0408050cf32dc622db278e8b25c56ff797be1f272d0a75ab4dbe18d0",
+          "labels": "78d5fae87d99f14cfe8f6c9dfd423bd17b1b7f7f106172cec4264518806c7e10"
+        }
+      }
+    },
+    "torch": "2.5.1+cu121"
+  },
+  "sudoku": {
+    "license": "See DATASETS.md",
+    "numpy": "2.5.0",
+    "parameters": {
+      "A": 5,
+      "L": 3,
+      "V": 4,
+      "dim": 32,
+      "noise": 0.5,
+      "seed": 0,
+      "task": "sudoku"
+    },
+    "python": "3.12.3",
+    "splits": {
+      "test": {
+        "count": 4000,
+        "seed": 424242,
+        "sha256": {
+          "indices": "908b19da99b57825204d4122959919900e5594bbbc247abc84326b6d62ada2e2",
+          "labels": "1057cd712faf56d591d52fc630a4a4f0f32c94fe8ffb8a1f8415d4d082427c5f"
+        }
+      },
+      "train": {
+        "count": 8000,
+        "seed": 0,
+        "sha256": {
+          "indices": "bd3b0ce15b53c5316d8bc2cd2d1b8184b6b7f95cd8f1137f88c9b46eca70b441",
+          "labels": "4893650be0bdafe175a245690b9324dbc1e78c5918783b248985c4fe9d31688a"
+        }
+      },
+      "validation": {
+        "count": 4000,
+        "seed": 777,
+        "sha256": {
+          "indices": "fffbc7d0b918ce01b85f0b7a5c05490d698a816aa732363f167ae19f73588301",
+          "labels": "87a35e5a27be078b27bb17ac9671c7d83c7435718c9de748754c1090fa73e573"
+        }
+      }
+    },
+    "torch": "2.5.1+cu121"
+  },
+  "synthetic": {
+    "license": "See DATASETS.md",
+    "numpy": "2.5.0",
+    "parameters": {
+      "A": 5,
+      "L": 3,
+      "V": 20,
+      "dim": 48,
+      "noise": 0.5,
+      "seed": 0,
+      "synthetic_count": 16000,
+      "task": "synthetic"
+    },
+    "python": "3.12.3",
+    "splits": {
+      "test": {
+        "count": 4000,
+        "seed": 9999,
+        "sha256": {
+          "concepts": "737fbf53f69b02cb0452ea7c027305238d4f1420f3e4a39ff849aca6587b8afc",
+          "features": "b71b13a74ad044cb82975f2e9095139afcad3b6faddc06bcd54e41aa0faea8e6",
+          "labels": "e8d93b9272a5774a395fa6b5bf0ea2dbcbbd185fe6ccc40d241f2503bf92ba58"
+        }
+      },
+      "train": {
+        "count": 16000,
+        "seed": 0,
+        "sha256": {
+          "concepts": "61cf28a5cac9c7e064eabe1e6b2d0c1ac53ca159c029cdf91ad50fa15e1ec0e4",
+          "features": "3a4f61215c213b816486c12b6d9042e9c64ed8a27fbc040ca2595ffe7b8ad62e",
+          "labels": "544a36a9c45ea559c74a032d2545eae039946f9025a81ac8c9e0f72a10e84f01"
+        }
+      }
+    },
+    "torch": "2.5.1+cu121"
+  }
+}

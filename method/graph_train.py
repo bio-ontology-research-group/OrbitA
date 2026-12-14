@@ -381,7 +381,7 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
             p = probs(model, xtr[b].to(DEV))
             loss = indecater_loss(p, yb, K, reward_fn, loss_type) if method == "indecater" \
                 else rloo_loss(p, yb, K, M if method == "orbit" else 0, reward_fn, loss_type)
-            if beta > 0:                                  # entropy stabilizer (Prop 4: removes collapse traps)
+            if beta > 0:                                  # optional entropy regularization, separate from Algorithm 1
                 H = -(p * p.clamp_min(1e-12).log()).sum(-1).mean()
                 loss = loss - beta * H
             opt.zero_grad(); loss.backward(); opt.step()
@@ -409,6 +409,7 @@ def run(method, K, M, epochs, seed, lr, bs, loss_type, xtr, ytr, xte, yte, xval,
 
 
 def main():
+    from run_record import record
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", default="orbit",
                     choices=["rloo", "indecater", "orbit"])
@@ -445,6 +446,7 @@ def main():
     accs = []
     for s in ([args.seed] if args.seed >= 0 else range(args.seeds)):
         logf = os.path.join(args.outdir, f"{args.task}_{args.method}_K{args.K}_{args.loss}_b{args.beta:g}_seed{s}.log")
+        record(args, logf, args.method, s, "best validation accuracy")
         acc = run(args.method, args.K, args.M, args.epochs, s, args.lr, args.bs, args.loss,
                   xtr, ytr, xte, yte, xval, yval, logf, args.n_sets, args.beta, args.patience,
                   reward_fn=reward_fn, gen_fn=gen_fn)
